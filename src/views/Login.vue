@@ -15,6 +15,7 @@ import {
 } from 'lucide-vue-next'
 
 import { loginSuperAdmin } from '../store/auth'
+import { supabase } from '../services/supabase'
 
 const router = useRouter()
 const route = useRoute()
@@ -24,6 +25,56 @@ const password = ref('')
 const showPassword = ref(false)
 const busy = ref(false)
 const error = ref('')
+
+const resetBusy = ref(false)
+const resetMessage = ref('')
+
+async function sendResetEmail() {
+  if (resetBusy.value) return
+
+  error.value = ''
+  resetMessage.value = ''
+
+  const alamatEmail = email.value.trim()
+
+  if (!alamatEmail) {
+    error.value = 'Masukkan alamat email Super Admin terlebih dahulu.'
+    return
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(alamatEmail)) {
+    error.value = 'Format alamat email tidak valid.'
+    return
+  }
+
+  resetBusy.value = true
+
+  try {
+    
+const { error: resetError } =
+  await supabase.auth.resetPasswordForEmail(
+    alamatEmail,
+    {
+      redirectTo:
+        'https://puskesmas-kesambi-kota-cirebon.vercel.app/reset-password?recovery=1'
+    }
+  )
+
+if (resetError) throw resetError
+
+
+    resetMessage.value =
+      'Jika email terdaftar, tautan reset password akan dikirim. Silakan periksa kotak masuk atau folder Spam.'
+  } catch (exception) {
+    console.error('Reset password gagal:', exception)
+
+    error.value =
+      'Permintaan reset password gagal. Silakan coba beberapa saat lagi.'
+  } finally {
+    resetBusy.value = false
+  }
+}
+
 
 async function submitLogin() {
   if (busy.value) return
@@ -140,6 +191,32 @@ async function submitLogin() {
           </button>
         </div>
       </div>
+
+
+<div class="forgot-password-section">
+  <button
+    type="button"
+    class="forgot-password-button"
+    :disabled="resetBusy || busy"
+    @click="sendResetEmail"
+  >
+    <Mail :size="16" />
+    {{ resetBusy
+      ? 'Mengirim email...'
+      : 'Lupa Password? Reset lewat Email'
+    }}
+  </button>
+</div>
+
+<div
+  v-if="resetMessage"
+  class="reset-success-message"
+  role="status"
+>
+  <ShieldCheck :size="18" />
+  <span>{{ resetMessage }}</span>
+</div>
+
 
       <button
         type="submit"
@@ -393,4 +470,54 @@ async function submitLogin() {
     font-size: 32px;
   }
 }
+
+
+/* Reset Password lewat Email */
+.forgot-password-section {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -8px;
+}
+
+.forgot-password-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: transparent;
+  color: #09846a;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 8px 0;
+  transition: color 0.2s ease;
+}
+
+.forgot-password-button:hover {
+  color: #065f46;
+  text-decoration: underline;
+}
+
+.forgot-password-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.reset-success-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: #ecfdf5;
+  color: #047857;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid #a7f3d0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.reset-success-message svg {
+  flex-shrink: 0;
+}
+
 </style>

@@ -13,6 +13,7 @@ import Kegiatan from '../views/Kegiatan.vue'
 import Jadwal from '../views/Jadwal.vue'
 import Laporan from '../views/Laporan.vue'
 import Pengaturan from '../views/Pengaturan.vue'
+import ResetPassword from '../views/ResetPassword.vue'
 
 // Memakai autentikasi Supabase yang sudah dibuat sebelumnya.
 import { getCurrentSuperAdmin } from '../store/auth'
@@ -44,9 +45,12 @@ const router = createRouter({
     },
     { path: '/auth', redirect: '/login' },
     { path: '/register', redirect: '/login' },
-    { path: '/:pathMatch(.*)*', redirect: '/' }
+    { path: '/:pathMatch(.*)*', redirect: '/' },
+    { path: '/reset-password', name: 'reset-password',component: ResetPassword}
   ]
 })
+
+
 
 router.beforeEach(async (to) => {
   const requiresAuth = to.matched.some(record => record.meta.requiresAuth)

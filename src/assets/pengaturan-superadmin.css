@@ -1,0 +1,76 @@
+/* Puskesmas Kesambi — Pengaturan Super Admin. Seluruh kelas diawali ks- agar tidak bentrok. */
+.ks-settings { padding: 28px 34px 45px; max-width: 1120px; margin: 0 auto; color: #172b32; }
+.ks-page-head { display:flex; justify-content:space-between; align-items:flex-start; gap:16px; margin-bottom:24px; }
+.ks-page-head h1 { margin:8px 0 6px; font-size:clamp(24px,3vw,32px); font-weight:800; line-height:1.2; letter-spacing:-.6px; }
+.ks-page-head p,.ks-section-head p { color:#687d88; font-size:14px; margin:0; line-height:1.55; }
+.ks-eyebrow { color:#087b61; display:inline-flex; align-items:center; gap:7px; letter-spacing:1.15px; font-size:11px; font-weight:800; }
+.ks-btn { display:inline-flex; align-items:center; justify-content:center; gap:9px; border-radius:11px; font-size:13px; padding:11px 16px; font-weight:700; cursor:pointer; transition:background .15s,border-color .15s,transform .12s; text-decoration:none; }
+.ks-btn:disabled { opacity:.55; cursor:not-allowed; }
+.ks-btn:not(:disabled):active { transform:translateY(1px); }
+.ks-btn-plain { color:#35535d; background:white; border:1px solid #dce7e8; }
+.ks-btn-plain:hover:not(:disabled),.ks-btn-outline:hover:not(:disabled) { background:#f2f8f7; }
+.ks-btn-primary { color:#fff; background:#0b8c6c; border:1px solid #0b8c6c; }
+.ks-btn-primary:hover:not(:disabled) { background:#076e56; }
+.ks-btn-outline { color:#087b61; background:white; border:1px solid #9bd9c8; }
+.ks-profile-card { display:flex; align-items:center; gap:20px; background:linear-gradient(110deg,#053f36,#086a56); border-radius:18px; padding:27px 30px; color:#fff; margin-bottom:22px; box-shadow:0 10px 25px rgba(1,72,57,.08); }
+.ks-avatar { width:74px; height:74px; flex:0 0 74px; display:grid; place-items:center; border-radius:21px; font-size:24px; font-weight:850; background:#e0fff3; color:#05755a; }
+.ks-profile-copy h2 { margin:0 0 5px; font-size:23px; line-height:1.25; font-weight:800; }
+.ks-profile-copy p { margin:0 0 10px; color:#cce9e1; font-size:14px; overflow-wrap:anywhere; }
+.ks-chip { display:inline-flex; gap:6px; align-items:center; border-radius:999px; padding:5px 10px; font-size:11px; font-weight:700; }
+.ks-chip-ok { background:#dff9e9; color:#117343; }
+.ks-chip-warn { background:#fff3d7; color:#885400; }
+.ks-tabs { display:flex; border-bottom:1px solid #d7e4e5; margin-bottom:20px; gap:8px; }
+.ks-tabs button { display:flex; align-items:center; gap:9px; padding:13px 18px; border:0; border-bottom:3px solid transparent; background:none; font-weight:750; font-size:14px; color:#60767e; cursor:pointer; }
+.ks-tabs button:hover { color:#07684f; }
+.ks-tabs button.ks-tab-active { color:#087b61; border-bottom-color:#08a780; }
+.ks-panel { background:#fff; border:1px solid #e0e9eb; padding:26px 28px; border-radius:17px; margin-bottom:20px; box-shadow:0 8px 20px rgba(18,55,58,.025); }
+.ks-section-head { display:flex; align-items:center; gap:15px; margin-bottom:22px; }
+.ks-section-head h2 { font-size:18px; margin:0 0 4px; font-weight:800; }
+.ks-square-icon { width:47px; height:47px; flex:none; display:grid; place-items:center; border-radius:13px; color:#087b61; background:#e5f7f0; }
+.ks-square-icon-soft { color:#376bb6; background:#e9f1fd; }
+.ks-info-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.ks-info-item { min-width:0; border:1px solid #edf0f0; border-radius:12px; padding:16px; background:#fafdfc; }
+.ks-info-item span,.ks-info-item strong { display:block; }
+.ks-info-item span { font-size:12px; color:#758991; margin-bottom:7px; }
+.ks-info-item strong { font-size:14px; color:#1c3b41; font-weight:750; overflow-wrap:anywhere; }
+.ks-helper { margin:18px 0 0; display:flex; gap:8px; align-items:flex-start; font-size:12px; line-height:1.65; color:#6d8288; }
+.ks-helper svg { flex:none; margin-top:2px; }
+.ks-helper code { padding:1px 4px; background:#f0f4f5; border-radius:4px; }
+.ks-password-form { display:flex; flex-direction:column; gap:17px; max-width:600px; }
+.ks-field { display:flex; flex-direction:column; gap:8px; color:#31484e; font-weight:700; font-size:13px; }
+.ks-input-wrap { display:flex; align-items:center; border:1px solid #d8e3e5; border-radius:11px; overflow:hidden; background:#fff; }
+.ks-input-wrap:focus-within { border-color:#0a9775; box-shadow:0 0 0 3px #e0f7ec; }
+.ks-input-wrap input { height:45px; min-width:0; flex:1; padding:10px 13px; background:transparent; outline:none; border:0; color:#1d343b; font-size:14px; }
+.ks-input-wrap input::placeholder { color:#a0b0b3; }
+.ks-input-wrap button { border:0; cursor:pointer; background:transparent; padding:10px 14px; color:#66818b; display:grid; place-items:center; }
+.ks-rule-grid { display:grid; grid-template-columns:1fr 1fr; gap:7px 16px; margin-top:-4px; }
+.ks-rule-grid span { display:flex; align-items:center; gap:7px; font-size:12px; color:#9aa9ad; }
+.ks-rule-grid span.ks-rule-done { color:#07866a; }
+.ks-form-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:7px; }
+.ks-notice { display:flex; align-items:flex-start; gap:9px; border:1px solid; border-radius:11px; padding:12px 14px; font-size:13px; line-height:1.5; margin-bottom:16px; }
+.ks-notice svg { flex:none; }
+.ks-notice-error { color:#9b3939; background:#fff3f2; border-color:#f5d2d1; }
+.ks-notice-success { color:#087756; background:#eefaf5; border-color:#c7eedb; }
+.ks-text-action { margin-left:auto; border:0; background:none; color:#9b3939; text-decoration:underline; cursor:pointer; font-weight:750; }
+.ks-loading { color:#54747b; font-size:14px; }
+.ks-recovery-panel { margin-top:18px; }
+.ks-spinning { animation: ks-spin .9s linear infinite; }
+.ks-block { width:100%; }
+.ks-recovery-page { box-sizing:border-box; min-height:100vh; background:linear-gradient(135deg,#effaf7,#f7f9fc); display:grid; place-items:center; padding:24px; }
+.ks-recovery-page .ks-recovery-card { box-sizing:border-box; width:100%; max-width:510px; padding:34px; box-shadow:0 20px 65px rgba(12,70,60,.09); }
+.ks-reset-symbol { display:grid; place-items:center; width:59px; height:59px; color:#087b61; background:#e5f7f0; border-radius:17px; margin-bottom:20px; }
+.ks-recovery-card h1 { font-size:24px; margin:0 0 5px; }
+.ks-reset-lead { color:#6b858a; margin:0 0 25px; font-size:14px; }
+@keyframes ks-spin { to { transform:rotate(360deg); } }
+@media (max-width:680px) {
+ .ks-settings { padding:20px 15px 35px; }
+ .ks-page-head { flex-direction:column; }
+ .ks-profile-card { padding:18px; gap:13px; }
+ .ks-avatar { width:56px; height:56px; flex-basis:56px; font-size:19px; }
+ .ks-profile-copy h2 { font-size:18px; }
+ .ks-panel { padding:20px 15px; }
+ .ks-info-grid { grid-template-columns:1fr; }
+ .ks-tabs button { padding:12px 9px; font-size:12px; }
+ .ks-rule-grid { grid-template-columns:1fr; }
+ .ks-form-actions .ks-btn { width:100%; }
+}
