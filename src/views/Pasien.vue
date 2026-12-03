@@ -66,7 +66,7 @@ const reminders = ref([])
 const loadingReminders = ref(false)
 const reminderModal = ref(false)
 const reminderSaving = ref(false)
-const reminderForm = ref({ pasienId: '', tanggalWIB: '', catatan: '' })
+const reminderForm = ref({ pasienId: '', tanggalWIB: '', catatan: '', autoH3: false })
 const reminderError = ref('')
 const busyReminderId = ref(null)
 const confirmReminder = ref(null)
@@ -152,6 +152,13 @@ function dateTimeWIB(iso) {
   }).format(new Date(iso)) + ' WIB'
 }
 
+function h3Preview(localWIB) {
+  if (!localWIB) return ''
+  const d = new Date(localWIB + ':00+07:00')
+  if (Number.isNaN(d.getTime())) return ''
+  return dateTimeWIB(new Date(d.getTime() - 72 * 60 * 60 * 1000).toISOString())
+}
+
 function nowInputWIB() {
   return new Intl.DateTimeFormat('sv-SE', {
     timeZone:'Asia/Jakarta', year:'numeric',month:'2-digit',day:'2-digit',
@@ -175,7 +182,7 @@ function scheduleFor(row) {
     pageError.value = 'Pasien harus aktif, memiliki nomor WA, dan telah memberi persetujuan khusus pengingat.'
     return
   }
-  reminderForm.value = { pasienId: row.id, tanggalWIB: '', catatan: '' }
+  reminderForm.value = { pasienId: row.id, tanggalWIB: '', catatan: '', autoH3: false }
   reminderError.value = ''
   reminderModal.value = true
 }
@@ -183,7 +190,7 @@ function scheduleFor(row) {
 async function saveReminder() {
   if (reminderSaving.value) return
   reminderError.value = ''
-  const { pasienId, tanggalWIB, catatan } = reminderForm.value
+  const { pasienId, tanggalWIB, catatan, autoH3 } = reminderForm.value
   const patient = pasienById.value.get(pasienId)
   if (!patient?.wa_opt_in || !patient?.no_wa) {
     reminderError.value = 'Persetujuan WA belum ada.'
@@ -198,11 +205,15 @@ async function saveReminder() {
     reminderError.value = 'Jadwal harus minimal 1 menit dari sekarang.'
     return
   }
+  if (autoH3 && date.getTime() - 72 * 60 * 60 * 1000 <= Date.now() + 60_000) {
+    reminderError.value = 'Pengiriman otomatis H-3 hanya dapat diaktifkan jika jadwal pengambilan lebih dari 3 hari ke depan.'
+    return
+  }
   reminderSaving.value = true
   try {
-    await tambahPengingat({ pasienId, jadwalISO: date.toISOString(), catatan: catatan.trim().slice(0, 250) })
+    await tambahPengingat({ pasienId, jadwalISO: date.toISOString(), catatan: catatan.trim().slice(0, 250), otomatisH3: autoH3 })
     reminderModal.value = false
-    success.value = 'Jadwal tersimpan di Supabase. Pesan belum terkirim; gunakan tombol WA atau aktifkan integrasi API.'
+    success.value = autoH3 ? 'Jadwal H-3 tersimpan di Supabase. Pengiriman otomatis hanya berjalan jika Meta Cloud API dan Supabase Cron aktif.' : 'Jadwal manual tersimpan. Klik Buka WA dan kirim melalui WhatsApp Web.'
     await refreshReminders()
   } catch (e) {
     reminderError.value = readableError(e)
@@ -213,14 +224,42 @@ async function saveReminder() {
 
 // Menghasilkan URL click-to-chat saja; tidak bisa mengirim otomatis.
 function whatsappUrl(reminder) {
+  if (reminder.kirim_otomatis) return null
   const pasien = pasienById.value.get(reminder.pasien_id)
   const nomor = String(pasien?.no_wa || '').replace(/\D/g, '')
   if (reminder.status !== 'terjadwal' || !pasien?.wa_opt_in || pasien?.status !== 'Aktif' || !/^62[0-9]{8,13}$/.test(nomor)) {
     return null
   }
-  const pesan = `Halo, ini pengingat dari Puskesmas Kesambi. Jadwal pengambilan Anda: ${dateTimeWIB(reminder.jadwal_ambil)}. Silakan hubungi petugas bila perlu bantuan. Jika tidak ingin menerima pengingat WA berikutnya, beri tahu petugas.`
-  return `https://wa.me/${nomor}?text=${encodeURIComponent(pesan)}`
+  
+const pesan = [
+  'PUSKESMAS KESAMBI KOTA CIREBON',
+  'PENGINGAT JADWAL PENGAMBILAN OBAT',
+  '',
+  'Yth. Bapak/Ibu Pasien,',
+  '',
+  'Salam sehat,',
+  '',
+  'Kami dari Puskesmas Kesambi Kota Cirebon ingin mengingatkan bahwa jadwal pengambilan obat Bapak/Ibu adalah sebagai berikut:',
+  '',
+  `Tanggal dan Waktu:* ${dateTimeWIB(reminder.jadwal_ambil)}`,
+  'Lokasi: Puskesmas Kesambi Kota Cirebon',
+  '',
+  'Kami mengimbau Bapak/Ibu untuk datang sesuai jadwal yang telah ditentukan agar pelayanan dapat berjalan dengan tertib dan lancar.',
+  '',
+  'Apabila berhalangan hadir atau membutuhkan informasi lebih lanjut, silakan menghubungi petugas Puskesmas Kesambi.',
+  '',
+  'Terima kasih atas perhatian dan kerja sama Bapak/Ibu.',
+  '',
+  'Salam sehat,',
+  'Tim Pelayanan Puskesmas Kesambi Kota Cirebon',
+  '',
+  '_Pesan ini merupakan pengingat layanan. Jika tidak ingin menerima pengingat WhatsApp berikutnya, silakan beri tahu petugas kami._'
+].join('\n')
+
+return `https://wa.me/${nomor}?text=${encodeURIComponent(pesan)}`
 }
+
+
 
 // Tidak melakukan preventDefault: browser langsung membuka WhatsApp pada klik.
 // Catatan Supabase hanya menyatakan tombol chat diklik oleh admin.
@@ -285,7 +324,7 @@ async function hapusPengingat(reminder) {
   if (busyReminderId.value) return
 
   const konfirmasi = window.confirm(
-    'Yakin ingin menghapus jadwal pengingat obat beserta riwayat terkaitnya? Tindakan ini tidak dapat dibatalkan.'
+    'Hapus jadwal pengingat ini dari daftar? Jadwal yang belum dikirim akan dibatalkan, tetapi riwayat tindakan petugas tetap tersimpan di database.'
   )
 
   if (!konfirmasi) return
@@ -297,7 +336,7 @@ async function hapusPengingat(reminder) {
   try {
     await deletePengingat(reminder.id)
 
-    success.value = 'Data pengingat obat berhasil dihapus.'
+    success.value = 'Pengingat dihapus dari daftar. Riwayat pengiriman dan pengambilan tetap tersimpan di Supabase.'
 
     await refreshReminders()
 
@@ -669,7 +708,10 @@ onMounted(refresh)
             <td><strong>{{ pasienById.get(r.pasien_id)?.nama_lengkap || 'Pasien tidak dimuat' }}</strong>
               <small class="reminder-small">{{ pasienById.get(r.pasien_id)?.kode_pasien || '—' }}</small></td>
             <td>{{ pasienById.get(r.pasien_id)?.no_wa || '—' }}</td>
-            <td>{{ dateTimeWIB(r.jadwal_ambil) }}</td>
+            <td>{{ dateTimeWIB(r.jadwal_ambil) }}
+              <small v-if="r.kirim_otomatis && r.kirim_pada" class="reminder-small">Otomatis H-3: {{ dateTimeWIB(r.kirim_pada) }}</small>
+              <small v-else class="reminder-small">WA manual</small>
+            </td>
             <td>
               <span class="reminder-status" :class="'reminder-'+r.status">
                 {{ r.status === 'dikirim_manual' ? 'Dikonfirmasi petugas' : r.status.replaceAll('_', ' ') }}
@@ -705,6 +747,11 @@ onMounted(refresh)
                   @click="openPickup(r, 'tidak_diambil')"><AlertCircle :size="15"/> Tidak Ambil</button>
                 <button v-if="r.status === 'terjadwal' && (r.status_pengambilan || 'belum_diambil') === 'belum_diambil'" type="button" title="Batalkan jadwal"
                   :disabled="busyReminderId===r.id" @click="cancelReminder(r)"><Ban :size="17" /></button>
+                <button type="button" class="pickup-action pickup-action-missed"
+                  title="Hapus pengingat dari daftar (riwayat tetap tersimpan)"
+                  :aria-label="`Hapus pengingat untuk ${pasienById.get(r.pasien_id)?.nama_lengkap || 'pasien'}`"
+                  :disabled="!!busyReminderId || pickupSaving"
+                  @click="hapusPengingat(r)"><Trash2 :size="15" /> Hapus</button>
               </div>
             </td>
           </tr>
@@ -721,10 +768,15 @@ onMounted(refresh)
         <label>Tanggal dan jam pengambilan (WIB) *
           <input v-model="reminderForm.tanggalWIB" type="datetime-local" :min="nowInputWIB()" required />
         </label>
+        <label class="patient-form-note" style="display:flex;align-items:center;gap:8px">
+          <input v-model="reminderForm.autoH3" type="checkbox" style="width:auto" />
+          Kirim otomatis H-3 melalui WhatsApp Cloud API (hanya bila API sudah aktif)
+        </label>
+        <p v-if="reminderForm.autoH3 && reminderForm.tanggalWIB" class="patient-form-note">Rencana pengiriman: <b>{{ h3Preview(reminderForm.tanggalWIB) }}</b></p>
         <label>Catatan internal petugas (tidak ikut dikirim)
           <input v-model="reminderForm.catatan" type="text" maxlength="250" placeholder="Contoh: konfirmasi di loket obat" />
         </label>
-        <p class="patient-form-note">Pengingat hanya tersimpan saat tombol Simpan Jadwal ditekan. Klik Buka WA kemudian tekan Kirim di WhatsApp Web; setelah itu konfirmasi manual melalui dashboard.</p>
+        <p class="patient-form-note">Mode manual: klik Buka WA lalu Kirim pada WhatsApp Web. Mode otomatis H-3: hanya berjalan melalui Cloud API + Cron, setelah pembatasan Meta dicabut dan pengiriman diaktifkan.</p>
         <div class="modal-actions"><button type="button" class="secondary-button" @click="reminderModal=false">Batal</button>
           <button type="submit" class="primary-button" :disabled="reminderSaving">{{ reminderSaving ? 'Menyimpan...' : 'Simpan Jadwal' }}</button></div>
       </form>

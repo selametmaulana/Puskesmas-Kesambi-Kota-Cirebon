@@ -1,100 +1,211 @@
-// Opsional: otomatis kirim pengingat setelah WhatsApp Business API disiapkan.
-// Akses HANYA dengan secret API key Supabase pada header `apikey`.
-// Verifikasi dilakukan @supabase/server; verify_jwt=false TIDAK berarti endpoint publik.
-// Jangan menjalankan pengiriman menggunakan key publishable/browser.
+
 import { withSupabase } from 'npm:@supabase/server@1'
 
-const cfg = (name: string) => Deno.env.get(name)?.trim() || ''
-const displayWIB = (value: string) => new Intl.DateTimeFormat('id-ID', {
-  timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long',
-  year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
-}).format(new Date(value)) + ' WIB'
+const cfg = (name: string) =>
+  Deno.env.get(name)?.trim() || ''
+
+const displayWIB = (value: string) =>
+  new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).format(new Date(value)) + ' WIB'
 
 export default {
-  fetch: withSupabase({ auth: 'secret' }, async (_req, ctx) => {
-    // Nonaktif sampai persetujuan organisasi, nomor bisnis dan template selesai.
-    if (cfg('WA_ENABLED') !== 'true') {
-      return Response.json({ enabled: false, message: 'Pengiriman otomatis belum diaktifkan.' })
-    }
-    const accessToken = cfg('WA_ACCESS_TOKEN')
-    const phoneNumberId = cfg('WA_PHONE_NUMBER_ID')
-    const templateName = cfg('WA_TEMPLATE_NAME')
-    const templateLang = cfg('WA_TEMPLATE_LANG') || 'id'
-    const apiVersion = cfg('WA_GRAPH_VERSION') || 'v27.0'
+  fetch: withSupabase(
+    { auth: 'secret' },
+    async (req, ctx) => {
 
-    if (!accessToken || !phoneNumberId || !templateName || !/^v[0-9]+\.[0-9]+$/.test(apiVersion)) {
-      return Response.json({ error: 'Konfigurasi Cloud API belum lengkap.' }, { status: 503 })
-    }
-
-    // Klaim jadwal secara atomik: dua worker tidak boleh memproses jadwal yang sama.
-    const { data: queue, error: claimError } = await ctx.supabaseAdmin
-      .rpc('claim_due_pengingat_obat', { batch_size: 15 })
-    if (claimError) {
-      console.error('Gagal mengambil antrean pengingat')
-      return Response.json({ error: 'Gagal mengambil jadwal.' }, { status: 500 })
-    }
-
-    let submitted = 0
-    let errors = 0
-    for (const item of queue || []) {
-      let status = 'perlu_tinjau'
-      let messageId: string | null = null
-      let detail = 'Status pengiriman belum pasti; cek Meta WhatsApp Manager'
-      try {
-        // Template Utility harus sudah disetujui Meta. Variabel 1 adalah tanggal WIB.
-        // Jangan menyertakan nama obat, diagnosis, NIK atau informasi kesehatan lainnya.
-        const response = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            messaging_product: 'whatsapp',
-            recipient_type: 'individual',
-            to: item.no_wa,
-            type: 'template',
-            template: {
-              name: templateName,
-              language: { code: templateLang },
-              components: [{ type: 'body', parameters: [
-                { type: 'text', text: displayWIB(item.jadwal_ambil) }
-              ] }]
-            }
-          }),
-          signal: AbortSignal.timeout(15000)
-        })
-        const payload = await response.json().catch(() => ({}))
-        if (response.ok && payload?.messages?.[0]?.id) {
-          status = 'diajukan_api' // Diterima API, BUKAN terbukti delivered/read.
-          messageId = payload.messages[0].id
-          detail = ''
-          submitted += 1
-        } else if (response.status >= 400 && response.status < 500) {
-          status = 'gagal'
-          detail = `Meta menolak permintaan (HTTP ${response.status}, kode ${String(payload?.error?.code ?? '?').slice(0, 15)})`
-          errors += 1
-        } else {
-          errors += 1
-          detail = `Respon API tidak pasti (HTTP ${response.status})`
-        }
-      } catch {
-        // Koneksi putus setelah request mungkin telah diterima Meta.
-        // Jangan langsung retry otomatis agar tidak terkirim ganda.
-        errors += 1
+      if (req.method !== 'POST') {
+        return Response.json(
+          { error: 'Method not allowed' },
+          { status: 405 }
+        )
       }
-      const { error: updateError } = await ctx.supabaseAdmin
-        .from('pengingat_obat')
-        .update({
-          status,
-          wa_message_id: messageId,
-          diajukan_at: status === 'diajukan_api' ? new Date().toISOString() : null,
-          last_error: detail || null
-        })
-        .eq('id', item.id).eq('status', 'diproses')
-      if (updateError) console.error('Gagal mencatat status jadwal', item.id)
-    }
 
-    return Response.json({ processed: queue?.length || 0, submitted, errors })
-  })
+      // Cek apakah pengiriman otomatis aktif
+      if (cfg('WA_ENABLED') !== 'true') {
+        return Response.json({
+          enabled: false,
+          message: 'Pengiriman otomatis belum diaktifkan.'
+        })
+      }
+
+      // Konfigurasi OpenWA
+      const apiKey = cfg('WA_API_KEY')
+      const sessionId = cfg('WA_SESSION_ID')
+      const baseUrl = cfg('WA_BASE_URL')
+        .replace(/\/+$/, '')
+
+      if (!apiKey || !sessionId || !baseUrl) {
+        return Response.json({
+          error: 'Konfigurasi OpenWA belum lengkap.'
+        }, { status: 503 })
+      }
+
+      // Pastikan API menggunakan server yang ditentukan
+      if (baseUrl !== 'https://wa.kesling.biz.id') {
+        return Response.json({
+          error: 'Base URL OpenWA tidak diizinkan.'
+        }, { status: 503 })
+      }
+
+      // Ambil antrean jadwal pengingat secara atomik
+      const {
+        data: queue,
+        error: claimError
+      } = await ctx.supabaseAdmin.rpc(
+        'claim_due_pengingat_obat',
+        { batch_size: 5 }
+      )
+
+      if (claimError) {
+        console.error('Gagal mengambil antrean pengingat')
+
+        return Response.json({
+          error: 'Gagal mengambil jadwal.'
+        }, { status: 500 })
+      }
+
+      let submitted = 0
+      let errors = 0
+      let updateErrors = 0
+
+      for (const item of queue || []) {
+
+        let status = 'perlu_tinjau'
+        let messageId: string | null = null
+
+        let detail =
+          'Status pengiriman belum pasti. Periksa OpenWA.'
+
+        try {
+
+          const nomor = String(item.no_wa || '').trim()
+
+          if (!/^62[0-9]{8,13}$/.test(nomor)) {
+            status = 'gagal'
+            detail = 'Nomor WhatsApp tidak valid.'
+            errors += 1
+
+          } else {
+
+            // Pesan pengingat tanpa informasi medis sensitif
+            const message = `Yth. Bapak/Ibu,
+
+Kami mengingatkan bahwa Anda memiliki jadwal kunjungan ke Puskesmas Kesambi pada:
+
+${displayWIB(item.jadwal_ambil)}
+
+Mohon hadir sesuai jadwal yang telah ditentukan.
+
+Terima kasih.
+
+Puskesmas Kesambi
+Kota Cirebon`
+
+            // Kirim pesan menggunakan OpenWA
+            const response = await fetch(
+              `${baseUrl}/api/sessions/${encodeURIComponent(sessionId)}/messages/send-text`,
+              {
+                method: 'POST',
+
+                headers: {
+                  'X-API-Key': apiKey,
+                  'Content-Type': 'application/json'
+                },
+
+                body: JSON.stringify({
+                  chatId: `${nomor}@c.us`,
+                  text: message
+                }),
+
+                redirect: 'error',
+                signal: AbortSignal.timeout(15000)
+              }
+            )
+
+            const payload = await response
+              .json()
+              .catch(() => ({}))
+
+            // API berhasil menerima permintaan
+            if (
+              response.ok &&
+              typeof payload?.messageId === 'string' &&
+              payload.messageId.length > 0
+            ) {
+
+              status = 'diajukan_api'
+              messageId = payload.messageId
+              detail = ''
+              submitted += 1
+
+            } else if (
+              [400, 401, 403, 404, 422, 429]
+                .includes(response.status)
+            ) {
+
+              status = 'gagal'
+              detail = `OpenWA menolak permintaan (HTTP ${response.status})`
+              errors += 1
+
+            } else {
+
+              status = 'perlu_tinjau'
+              detail = `Respons OpenWA belum pasti (HTTP ${response.status})`
+              errors += 1
+            }
+          }
+
+        } catch {
+
+          // Jangan retry otomatis jika hasil pengiriman
+          // belum pasti, untuk mencegah pesan ganda.
+          status = 'perlu_tinjau'
+          detail = 'Pengiriman belum dapat dipastikan.'
+          errors += 1
+        }
+
+        // Simpan hasil pengiriman ke database
+        const { error: updateError } =
+          await ctx.supabaseAdmin
+            .from('pengingat_obat')
+            .update({
+              status,
+              wa_message_id: messageId,
+
+              diajukan_at:
+                status === 'diajukan_api'
+                  ? new Date().toISOString()
+                  : null,
+
+              last_error: detail || null
+            })
+            .eq('id', item.id)
+            .eq('status', 'diproses')
+
+        if (updateError) {
+          updateErrors += 1
+          console.error(
+            'Gagal mencatat status jadwal',
+            item.id
+          )
+        }
+      }
+
+      return Response.json({
+        enabled: true,
+        processed: queue?.length || 0,
+        submitted,
+        errors,
+        updateErrors
+      })
+    }
+  )
 }

@@ -1,0 +1,10 @@
+Template WhatsApp Business Utility yang perlu diajukan ke Meta:
+Nama: pengingat_jadwal_pengambilan
+Bahasa: Indonesian (id)
+
+Halo, ini pengingat dari Puskesmas Kesambi. Jadwal pengambilan Anda adalah {{1}}. Silakan hubungi petugas jika perlu bantuan. Jika tidak ingin menerima pengingat lagi, beri tahu petugas.
+
+Variabel {{1}} (contoh saat pengambilan 5 Des 2026 09.00 WIB):
+Sabtu, 5 Desember 2026 pukul 09.00 WIB
+
+Jangan sertakan nama obat, diagnosis, atau data kesehatan lain di template.
