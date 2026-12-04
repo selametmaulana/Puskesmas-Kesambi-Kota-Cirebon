@@ -281,7 +281,7 @@ onUnmounted(clearPasswordFields)
           </div>
           <div v-if="recoveryError" class="ks-notice ks-notice-error" role="alert"><AlertCircle :size="18" /> {{ recoveryError }}</div>
           <div v-if="recoverySuccess" class="ks-notice ks-notice-success" role="status"><CheckCircle2 :size="18" /> {{ recoverySuccess }}</div>
-          <p class="ks-helper">Tautan akan dikirim ke <strong>{{ displayEmail }}</strong>. Pastikan halaman <code>/reset-password</code> sudah didaftarkan di router dan URL Supabase Auth.</p>
+          <p class="ks-helper">Tautan akan dikirim ke <strong>{{ displayEmail }}</strong></p>
           <button type="button" class="ks-btn ks-btn-outline" :disabled="!isActiveAdmin || sendingRecovery" @click="sendRecoveryEmail">
             <Send :size="17" /> {{ sendingRecovery ? 'Mengirim...' : 'Kirim Tautan Reset Password' }}
           </button>

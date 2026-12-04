@@ -120,8 +120,8 @@ async function submitLogin() {
       </h1>
 
       <p>
-        Masuk untuk mengelola data pasien, jadwal pengambilan obat,
-        dan pengingat WhatsApp Puskesmas Kesambi.
+        SIPERO,
+        Sistem Informasi Pengingat Pengambilan Obat.
       </p>
     </div>
 

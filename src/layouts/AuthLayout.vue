@@ -71,8 +71,8 @@ const features = [
         </span>
 
         <h1>
-          Pengambilan obat tepat waktu,
-          <span>pelayanan lebih berkualitas.</span>
+          SIPERO,
+          <span>Sistem Informasi Pengingat Pengambilan Obat.</span>
         </h1>
 
         <p>
