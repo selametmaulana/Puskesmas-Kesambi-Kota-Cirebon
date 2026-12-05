@@ -18,7 +18,8 @@ import {
   X,
   Activity,
   LogOut,
-  ShieldCheck
+  ShieldCheck,
+  UserCog
 } from 'lucide-vue-next'
 
 import {
@@ -81,6 +82,7 @@ const initials = computed(() => {
 const items = [
   ['/', 'Dashboard', LayoutDashboard],
   ['/pasien', 'Data Pasien', Users],
+  ['/manajemen-user', 'Manajemen User', UserCog],
   // ['/pelayanan', 'Data Pelayanan', ClipboardList],
   // ['/pegawai', 'Data Pegawai', UserRoundCheck],
   // ['/artikel', 'Artikel Kesehatan', Newspaper],

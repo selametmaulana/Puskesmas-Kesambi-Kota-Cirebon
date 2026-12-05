@@ -14,7 +14,7 @@ import {
   MessageCircleHeart
 } from 'lucide-vue-next'
 
-import { loginSuperAdmin } from '../store/auth'
+import { loginWithRole } from '../store/roleAuth'
 import { supabase } from '../services/supabase'
 
 const router = useRouter()
@@ -83,7 +83,7 @@ async function submitLogin() {
   busy.value = true
 
   try {
-    await loginSuperAdmin({
+    const account = await loginWithRole({
       email: email.value.trim(),
       password: password.value
     })
@@ -94,7 +94,12 @@ async function submitLogin() {
         ? route.query.redirect
         : '/'
 
-    await router.replace(target)
+    if (account.role === 'imunisasi') {
+      await router.replace('/imunisasi')
+    } else {
+      await router.replace(target)
+    }
+
   } catch (exception) {
     error.value =
       exception.message ||
@@ -103,6 +108,7 @@ async function submitLogin() {
     busy.value = false
   }
 }
+
 </script>
 
 <template>
