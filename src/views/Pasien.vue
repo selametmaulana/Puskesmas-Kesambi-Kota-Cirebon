@@ -491,12 +491,7 @@ async function save() {
   }
 }
 
-console.error('Gagal menyimpan pasien:', {
-  code: error.code,
-  message: error.message,
-  details: error.details,
-  hint: error.hint
-})
+
 
 async function remove(row) {
   if (deletingId.value) return
