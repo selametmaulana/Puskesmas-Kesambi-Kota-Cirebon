@@ -9,6 +9,7 @@ import {
   listJadwalBayi, listRiwayatImunisasi,
   listMasterImunisasi, getPengaturanImunisasi, perbaruiJadwalImunisasi
 } from '../services/imunisasiBayiService'
+import JadwalImunisasiAccordion from '../components/JadwalImunisasiAccordion.vue'
 
 const tab = ref('dashboard')
 const loading = ref(true)
@@ -100,6 +101,29 @@ const tampilJadwal = computed(() => {
     return matchesStatus && (!q || text.includes(q))
   })
 })
+
+
+const jadwalUntukAccordion = computed(() =>
+  tampilJadwal.value.map(r => ({
+    ...r,
+
+    // Data bayi dari relasi Supabase
+    bayi_id:
+      r.bayi_id ?? r.bayi_imunisasi?.id,
+
+    nama_bayi:
+      r.bayi_imunisasi?.nama_bayi ?? 'Bayi',
+
+    kode_bayi:
+      r.bayi_imunisasi?.kode_bayi ?? '—',
+
+    // Data tahapan dan vaksin
+    usia_tahap: r.nama_tahap,
+
+    vaksin: (r.jenis_imunisasi || []).join(', ')
+  }))
+)
+
 
 async function simpanBayi() {
   if (saving.value) return
@@ -290,25 +314,98 @@ onMounted(reload)
         </section>
       </section>
 
-      <section v-else-if="tab === 'jadwal'" class="card">
-        <div class="table-heading"><div><h2><ClipboardList :size="19" /> Daftar Jadwal Imunisasi Bayi</h2><p class="muted">Jadwal dibuat otomatis berdasarkan tanggal lahir. Konfirmasi pelaksanaan oleh petugas.</p></div>
-          <div class="filters"><input v-model="search" aria-label="Cari jadwal" placeholder="Cari bayi, kode, atau vaksin..." />
-            <select v-model="filterStatus" aria-label="Filter status"><option value="semua">Semua status</option><option value="terjadwal">Terjadwal</option><option value="selesai">Selesai</option><option value="ditunda">Ditunda</option><option value="tidak_hadir">Tidak hadir</option><option value="dibatalkan">Dibatalkan</option></select></div></div>
-        <div class="table-scroll"><table><thead><tr><th>Bayi</th><th>Usia/Tahap</th><th>Vaksin</th><th>Jadwal</th><th>Status</th><th>Aksi</th></tr></thead>
-          <tbody>
-            <tr v-if="!tampilJadwal.length"><td colspan="6">Tidak ada jadwal sesuai filter.</td></tr>
-            <tr v-for="r in tampilJadwal" :key="r.id">
-              <td><strong>{{ r.bayi_imunisasi?.nama_bayi || 'Bayi tidak ditemukan' }}</strong><small>{{ r.bayi_imunisasi?.kode_bayi || '—' }}</small></td>
-              <td>{{ r.nama_tahap }}</td><td>{{ (r.jenis_imunisasi || []).join(', ') }}</td>
-              <td>{{ formatDate(r.tanggal_jadwal) }}</td><td><span class="status" :class="r.status">{{ statusLabel(r.status) }}</span></td>
-              <td><div class="row-actions">
-                <button v-if="r.status !== 'selesai' && r.status !== 'dibatalkan'" class="mini" @click="bukaJadwal(r,'selesai')">Selesai</button>
-                <button v-if="r.status !== 'selesai' && r.status !== 'dibatalkan'" class="mini" @click="bukaJadwal(r,'ditunda')">Jadwal Ulang</button>
-                <button v-if="r.status !== 'selesai' && r.status !== 'dibatalkan'" class="mini" @click="bukaJadwal(r,'tidak_hadir')">Tidak Hadir</button>
-              </div></td>
-            </tr>
-          </tbody></table></div>
-      </section>
+      
+<section v-else-if="tab === 'jadwal'" class="card">
+
+<!-- HEADER JADWAL -->
+<div class="table-heading">
+  <div>
+    <h2>
+      <ClipboardList :size="19" />
+      Daftar Jadwal Imunisasi Bayi
+    </h2>
+
+    <p class="muted">
+      Klik nama bayi untuk melihat seluruh jadwal
+      imunisasinya. Konfirmasi pelaksanaan oleh petugas.
+    </p>
+  </div>
+
+  <!-- FILTER -->
+  <div class="filters">
+    <input
+      v-model="search"
+      aria-label="Cari jadwal"
+      placeholder="Cari bayi, kode, atau vaksin..."
+    />
+
+    <select
+      v-model="filterStatus"
+      aria-label="Filter status"
+    >
+      <option value="semua">Semua status</option>
+      <option value="terjadwal">Terjadwal</option>
+      <option value="selesai">Selesai</option>
+      <option value="ditunda">Ditunda</option>
+      <option value="tidak_hadir">Tidak hadir</option>
+      <option value="dibatalkan">Dibatalkan</option>
+    </select>
+  </div>
+</div>
+
+<!-- ACCORDION JADWAL IMUNISASI -->
+<JadwalImunisasiAccordion
+  :items="jadwalUntukAccordion"
+>
+  <!-- TOMBOL AKSI DARI KODE LAMA -->
+  <template #aksi="{ item: r }">
+    <div class="row-actions">
+
+      <button
+        v-if="
+          r.status !== 'selesai' &&
+          r.status !== 'dibatalkan'
+        "
+        type="button"
+        class="mini"
+        :disabled="saving"
+        @click="bukaJadwal(r, 'selesai')"
+      >
+        Selesai
+      </button>
+
+      <button
+        v-if="
+          r.status !== 'selesai' &&
+          r.status !== 'dibatalkan'
+        "
+        type="button"
+        class="mini"
+        :disabled="saving"
+        @click="bukaJadwal(r, 'ditunda')"
+      >
+        Jadwal Ulang
+      </button>
+
+      <button
+        v-if="
+          r.status !== 'selesai' &&
+          r.status !== 'dibatalkan'
+        "
+        type="button"
+        class="mini"
+        :disabled="saving"
+        @click="bukaJadwal(r, 'tidak_hadir')"
+      >
+        Tidak Hadir
+      </button>
+
+    </div>
+  </template>
+</JadwalImunisasiAccordion>
+
+</section>
+
 
       <section v-else-if="tab === 'riwayat'" class="card">
         <h2><History :size="19" /> Riwayat Perubahan Jadwal & Pelayanan</h2>
