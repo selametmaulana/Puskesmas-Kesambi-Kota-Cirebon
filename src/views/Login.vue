@@ -76,6 +76,7 @@ if (resetError) throw resetError
 }
 
 
+
 async function submitLogin() {
   if (busy.value) return
 
@@ -83,27 +84,40 @@ async function submitLogin() {
   busy.value = true
 
   try {
+    // Login menggunakan Supabase Authentication
     const account = await loginWithRole({
       email: email.value.trim(),
       password: password.value
     })
 
-    const target =
-      typeof route.query.redirect === 'string' &&
-      /^\/(?!\/)/.test(route.query.redirect)
-        ? route.query.redirect
-        : '/'
+    // Arahkan pengguna berdasarkan role
+    switch (account.role) {
 
-    if (account.role === 'imunisasi') {
-      await router.replace('/imunisasi')
-    } else {
-      await router.replace(target)
+      case 'super_admin':
+        await router.replace('/')
+        break
+
+      case 'petugas_obat':
+        await router.replace('/obat')
+        break
+
+      case 'imunisasi':
+        await router.replace('/imunisasi')
+        break
+
+      default:
+        throw new Error(
+          'Role pengguna tidak dikenali.'
+        )
     }
 
   } catch (exception) {
+    console.error('Login gagal:', exception)
+
     error.value =
       exception.message ||
       'Login gagal. Silakan coba kembali.'
+
   } finally {
     busy.value = false
   }
