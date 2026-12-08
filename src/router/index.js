@@ -23,6 +23,7 @@ import ResetPassword from '../views/ResetPassword.vue'
 import ManajemenUser from '../views/ManajemenUser.vue'
 import Imunisasi from '../views/Imunisasi.vue'
 import AktivasiAkun from '../views/AktivasiAkun.vue'
+import PetugasObatLayout from '../layouts/PetugasObatLayout.vue'
 
 // Autentikasi berdasarkan role Supabase
 import { getCurrentRole } from '../store/roleAuth'
@@ -128,7 +129,29 @@ const router = createRouter({
           meta: { title: 'Pelayanan Imunisasi' }
         }
       ]
+      
     },
+
+{
+  path: '/obat',
+  component: PetugasObatLayout,
+  meta: {
+    requiresAuth: true,
+    allowedRoles: ['petugas_obat']
+  },
+  children: [
+    {
+      path: '',
+      name: 'dashboard-obat',
+      component: Dashboard
+    },
+    {
+      path: '/pasien',
+      name: 'pasien',
+      component: Pasien
+    }
+  ]
+},
 
     // ==========================================
     // HALAMAN LOGIN
@@ -179,6 +202,8 @@ const router = createRouter({
     }
   ]
 })
+
+
 
 // ============================================
 // NAVIGATION GUARD BERDASARKAN ROLE
