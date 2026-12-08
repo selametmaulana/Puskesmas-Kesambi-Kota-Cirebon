@@ -380,7 +380,7 @@ function readableError(error) {
   if (error?.code === '23505') return 'Kode pasien sudah digunakan. Pilih kode yang berbeda.'
   if (error?.code === '23514') return 'Ada nilai yang tidak sesuai aturan database. Periksa formulir.'
   if (error?.code === '42501' || error?.code === 'PGRST301') {
-    return 'Akses database ditolak. Pastikan akun Super Admin aktif dan aturan RLS sudah terpasang.'
+    return 'Akses database ditolak. Periksa izin Petugas Pengingat Obat dan aturan RLS Supabase.'
   }
   return error?.message || 'Terjadi kesalahan saat menghubungi Supabase.'
 }
@@ -490,6 +490,13 @@ async function save() {
     saving.value = false
   }
 }
+
+console.error('Gagal menyimpan pasien:', {
+  code: error.code,
+  message: error.message,
+  details: error.details,
+  hint: error.hint
+})
 
 async function remove(row) {
   if (deletingId.value) return
