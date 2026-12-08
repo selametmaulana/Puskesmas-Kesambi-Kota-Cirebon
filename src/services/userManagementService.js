@@ -1,22 +1,120 @@
+
 import { supabase } from './supabase'
 
+// ==========================================
+// MEMANGGIL EDGE FUNCTION MANAGE-USERS
+// ==========================================
+
 async function manage(body) {
-  const { data, error } = await supabase.functions.invoke('manage-users', { body })
+  const { data: sessionData, error: sessionError } =
+    await supabase.auth.getSession()
+
+  if (sessionError) throw sessionError
+
+  if (!sessionData.session) {
+    throw new Error(
+      'Sesi login berakhir. Silakan login kembali sebagai Super Admin.'
+    )
+  }
+
+  const { data, error } = await supabase.functions.invoke(
+    'manage-users',
+    { body }
+  )
+
   if (error) {
-    // Pesan dari Edge Function lebih berguna daripada pesan generik 4xx.
-    let message = error.message
+    let message = error.message ||
+      'Gagal menghubungi layanan manajemen user.'
+
     try {
       const result = await error.context?.json()
-      if (result?.error) message = result.error
-    } catch { /* non-JSON error */ }
+
+      if (result?.error) {
+        message = result.error
+      }
+    } catch {
+      // Respons mungkin bukan JSON.
+    }
+
     throw new Error(message)
   }
-  if (data?.error) throw new Error(data.error)
+
+  if (data?.error) {
+    throw new Error(data.error)
+  }
+
   return data
 }
 
-export const listStaffUsers = async () => (await manage({ action: 'list' })).users ?? []
-export const inviteStaffUser = async ({ nama_lengkap, email, role }) =>
-  await manage({ action: 'invite', nama_lengkap, email, role })
-export const setStaffActive = async (id, is_active) =>
-  await manage({ action: 'set_active', id, is_active })
+// ==========================================
+// AMBIL DAFTAR USER
+// ==========================================
+
+export async function listStaffUsers() {
+  const result = await manage({
+    action: 'list'
+  })
+
+  return result.users ?? []
+}
+
+// ==========================================
+// AMBIL DAFTAR USER DAN STATISTIK
+// ==========================================
+
+export async function getStaffOverview() {
+  return await manage({
+    action: 'list'
+  })
+}
+
+// ==========================================
+// UNDANG PETUGAS BARU
+// ==========================================
+
+export async function inviteStaffUser({
+  nama_lengkap,
+  email,
+  role
+}) {
+  return await manage({
+    action: 'invite',
+    nama_lengkap,
+    email,
+    role
+  })
+}
+
+// ==========================================
+// SETUJUI / NONAKTIFKAN PETUGAS
+// ==========================================
+
+export async function setStaffActive(id, is_active) {
+  return await manage({
+    action: 'set_active',
+    id,
+    is_active
+  })
+}
+
+// ==========================================
+// SETUJUI AKUN PETUGAS
+// ==========================================
+
+export async function approveStaffUser(id) {
+  return await manage({
+    action: 'approve',
+    id
+  })
+}
+
+// ==========================================
+// NONAKTIFKAN AKUN PETUGAS
+// ==========================================
+
+export async function disableStaffUser(id) {
+  return await manage({
+    action: 'disable',
+    id
+  })
+}
