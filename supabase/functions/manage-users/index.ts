@@ -50,19 +50,64 @@ Deno.serve(async (request) => {
   let body: Record<string, unknown>
   try { body = await request.json() } catch { return json({ error: 'JSON tidak valid' }, 400, origin) }
 
-  if (body.action === 'list') {
-    const { data, error } = await admin.from('app_users')
-      .select('id,nama_lengkap,email,role,is_active,created_at')
-      .order('created_at', { ascending: false }).limit(200)
-    return error ? json({ error: error.message }, 500, origin) : json({ users: data || [] }, 200, origin)
+  
+if (body.action === 'list') {
+  const [list, total, approved, pending] =
+    await Promise.all([
+      admin.from('app_users')
+        .select(`
+          id,
+          nama_lengkap,
+          email,
+          role,
+          is_active,
+          approval_status,
+          created_at
+        `)
+        .order('created_at', { ascending: false })
+        .limit(200),
+
+      admin.from('app_users')
+        .select('id', { count: 'exact', head: true }),
+
+      admin.from('app_users')
+        .select('id', { count: 'exact', head: true })
+        .eq('approval_status', 'approved')
+        .eq('is_active', true),
+
+      admin.from('app_users')
+        .select('id', { count: 'exact', head: true })
+        .eq('approval_status', 'pending')
+    ])
+
+  const failure = [
+    list.error,
+    total.error,
+    approved.error,
+    pending.error
+  ].find(Boolean)
+
+  if (failure) {
+    return json({ error: failure.message }, 500, origin)
   }
+
+  return json({
+    users: list.data || [],
+    stats: {
+      total: total.count ?? 0,
+      approved: approved.count ?? 0,
+      pending: pending.count ?? 0
+    }
+  }, 200, origin)
+}
+
 
   if (body.action === 'invite') {
     const nama = String(body.nama_lengkap || '').trim()
     const email = String(body.email || '').trim().toLowerCase()
     const role = String(body.role || '')
     if (nama.length < 2 || nama.length > 120 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || role !== 'imunisasi') {
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254 || !['imunisasi', 'petugas_obat'].includes(role)) {
       return json({ error: 'Nama, email, atau role tidak valid.' }, 400, origin)
     }
     const { data: invitation, error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
@@ -72,10 +117,16 @@ Deno.serve(async (request) => {
     if (inviteError || !invitation.user) {
       return json({ error: inviteError?.message || 'Gagal membuat undangan' }, 400, origin)
     }
-    const { error: profileError } = await admin.from('app_users').upsert({
-      id: invitation.user.id, nama_lengkap: nama, email,
-      role, is_active: true, updated_at: new Date().toISOString(),
-    }, { onConflict: 'id' })
+    const { error: profileError } =
+  await admin.from('app_users').upsert({
+    id: invitation.user.id,
+    nama_lengkap: nama,
+    email,
+    role,
+    is_active: false,
+    approval_status: 'pending',
+    updated_at: new Date().toISOString()
+  }, { onConflict: 'id' })
     if (profileError) {
       // Jangan mengembalikan akun sebagai sukses saat profil role belum tersimpan.
       // Undangan sudah ada; tanpa profil ini staf tidak mendapat akses.
@@ -98,5 +149,63 @@ Deno.serve(async (request) => {
     return json({ ok: true }, 200, origin)
   }
 
+
+if (
+  body.action === 'approve' ||
+  body.action === 'disable'
+) {
+  const id = String(body.id || '')
+
+  const uuidPattern =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+  if (!uuidPattern.test(id)) {
+    return json({ error: 'ID petugas tidak valid' }, 400, origin)
+  }
+
+  const approve = body.action === 'approve'
+
+  const { data: target, error: targetError } =
+    await admin.from('app_users')
+      .select('id,role')
+      .eq('id', id)
+      .maybeSingle()
+
+  if (targetError) {
+    return json({ error: targetError.message }, 500, origin)
+  }
+
+  if (!target || !['imunisasi', 'petugas_obat'].includes(target.role)) {
+    return json({ error: 'Petugas tidak ditemukan' }, 404, origin)
+  }
+
+  const { data, error } =
+    await admin.from('app_users')
+      .update({
+        is_active: approve,
+        approval_status: approve ? 'approved' : 'rejected',
+        approved_at: approve ? new Date().toISOString() : null,
+        approved_by: approve ? user.id : null,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+      .select('id')
+      .single()
+
+  if (error) {
+    return json({ error: error.message }, 500, origin)
+  }
+
+  return json({
+    ok: true,
+    id: data.id,
+    message: approve
+      ? 'Akun petugas disetujui.'
+      : 'Akses petugas dinonaktifkan.'
+  }, 200, origin)
+}
+
+
   return json({ error: 'Aksi tidak dikenal' }, 400, origin)
 })
+

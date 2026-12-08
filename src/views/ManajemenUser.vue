@@ -65,9 +65,15 @@ onMounted(load)
             <input v-model.trim="form.email" type="email" required placeholder="petugas@contoh.id" autocomplete="off" />
           </label>
           <label>Jenis Pelayanan
-            <select v-model="form.role" required>
-              <option value="imunisasi">Pelayanan Imunisasi</option>
-            </select>
+            <select v-model="form.role">
+  <option value="petugas_obat">
+    Petugas Pengingat Obat
+  </option>
+
+  <option value="imunisasi">
+    Petugas Imunisasi
+  </option>
+</select>
           </label>
           <button type="submit" class="primary" :disabled="saving"><Mail :size="16"/> {{ saving ? 'Mengirim undangan...' : 'Undang Petugas' }}</button>
           <p class="hint">Petugas menerima tautan aktivasi akun. Super Admin tidak melihat atau membuat password petugas.</p>
