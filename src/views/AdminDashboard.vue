@@ -8,7 +8,7 @@ import {
 import {
   loadUsers,
   approveUser
-} from '../services/siperoAdminService'
+} from '../services/siperoAdminServices'
 
 const users = ref([])
 const stats = ref({
