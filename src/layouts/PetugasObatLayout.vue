@@ -36,7 +36,7 @@ const menuItems = [
     icon: LayoutDashboard
   },
   {
-    path: '/pasien',
+    path: '/obat/pasien',
     name: 'Data Pasien & Pengingat',
     icon: Users
   }

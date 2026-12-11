@@ -5,15 +5,18 @@ import {
   Syringe, Baby, CalendarDays, CheckCircle2, AlertCircle,
   ClipboardList, History, Plus, RefreshCw, X, Clock3,
   Settings2, ArrowRight, Users, ShieldCheck, Search,
-  Activity, CalendarClock, Eye, ChevronRight, BarChart3
+  Activity, CalendarClock, Eye, ChevronRight, ChevronLeft, BarChart3, Upload, Download, FileSpreadsheet, Pencil
 } from 'lucide-vue-next'
 import {
-  listBayiImunisasi, tambahBayiImunisasi, ubahStatusBayi,
+  tambahBayiImunisasi, ubahStatusBayi,
   listJadwalBayi, listRiwayatImunisasi,
   listMasterImunisasi, getPengaturanImunisasi, perbaruiJadwalImunisasi
 } from '../services/imunisasiBayiService'
 import JadwalImunisasiAccordion from '../components/JadwalImunisasiAccordion.vue'
+import CapaianImunisasiExcel from '../components/CapaianImunisasiExcel.vue'
 import { supabase } from '../services/supabase'
+import { listBayiIdentitas, perbaruiIdentitasBayi, imporBatchBayi } from '../services/bayiIdentitasService'
+import { bacaExcelBayi, eksporExcelBayi, eksporKesalahanImpor, formatBarisBayi } from '../services/bayiExcelService'
 
 const route = useRoute()
 const router = useRouter()
@@ -35,6 +38,22 @@ const modalJadwal = ref(null)
 const loadingVaksinId = ref(null)
 const modalSesi = ref(false)
 const detailBayi = ref(null)
+// Data sensitif: data NIK hanya dimuat setelah role dan RLS mengizinkan.
+const bayiIdentitas = ref([])
+const cariBayi = ref('')
+const filterKelamin = ref('semua')
+const halamanBayi = ref(1)
+const limitBayi = 10
+const modalBayi = ref(false)
+const editBayiId = ref(null)
+const inputFileBayi = ref(null)
+const previewImpor = ref(null)
+const hasilImpor = ref(null)
+const sedangImpor = ref(false)
+const sedangEkspor = ref(false)
+const loadingIdentitas = ref(false)
+// Dua jenis data yang berbeda: capaian klinis sumber Excel dan master sasaran untuk jadwal.
+const modeDataBayi = ref('capaian')
 
 const today = () => new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
@@ -43,8 +62,8 @@ const tanggalHariIni = ref(today())
 const bulanGrafik = ref(today().slice(0, 7))
 
 const emptyBayi = () => ({
-  kode_bayi: '', nama_bayi: '', tanggal_lahir: '', jenis_kelamin: '',
-  nama_ibu: '', no_wa: '', wa_opt_in: false, alamat: ''
+  kode_bayi: '', nik_anak: '', nama_bayi: '', tanggal_lahir: '', jenis_kelamin: '',
+  nik_ibu_kandung: '', nama_ibu: '', no_wa: '', wa_opt_in: false, alamat: ''
 })
 const formBayi = ref(emptyBayi())
 const formJadwal = ref({
@@ -109,10 +128,11 @@ async function reload() {
   tanggalHariIni.value = today()
   try {
     const [listBayi, listJadwal, listRiwayat, listMaster, settings] = await Promise.all([
-      listBayiImunisasi(), listJadwalBayi(), listRiwayatImunisasi(),
+      listBayiIdentitas(), listJadwalBayi(), listRiwayatImunisasi(),
       listMasterImunisasi(), getPengaturanImunisasi()
     ])
     bayi.value = listBayi || []
+    bayiIdentitas.value = listBayi || []
     jadwal.value = listJadwal || []
     riwayat.value = listRiwayat || []
     master.value = listMaster || []
@@ -122,6 +142,153 @@ async function reload() {
   } finally {
     loading.value = false
   }
+}
+
+async function muatBayiIdentitas() {
+  loadingIdentitas.value = true
+  try {
+    bayiIdentitas.value = await listBayiIdentitas()
+    bayi.value = bayiIdentitas.value
+  } finally {
+    loadingIdentitas.value = false
+  }
+}
+
+const hasilCariBayi = computed(() => {
+  const q = cariBayi.value.trim().toLocaleLowerCase('id-ID')
+  return bayiIdentitas.value.filter(b => {
+    if (filterKelamin.value !== 'semua' && b.jenis_kelamin !== filterKelamin.value) return false
+    return !q || [b.nik_anak, b.nama_bayi, b.tanggal_lahir, b.jenis_kelamin,
+      b.nik_ibu_kandung, b.nama_ibu, b.alamat, b.kode_bayi]
+      .some(v => String(v ?? '').toLocaleLowerCase('id-ID').includes(q))
+  })
+})
+const totalHalamanBayi = computed(() => Math.max(1, Math.ceil(hasilCariBayi.value.length / limitBayi)))
+const tampilBayi = computed(() => hasilCariBayi.value.slice((halamanBayi.value - 1) * limitBayi, halamanBayi.value * limitBayi))
+watch([cariBayi, filterKelamin], () => { halamanBayi.value = 1 })
+watch(totalHalamanBayi, jumlah => { if (halamanBayi.value > jumlah) halamanBayi.value = jumlah })
+
+function bukaFormBayi(data = null) {
+  error.value = ''
+  editBayiId.value = data?.id ?? null
+  formBayi.value = data ? {
+    kode_bayi: data.kode_bayi || '',
+    nik_anak: data.nik_anak || '',
+    nama_bayi: data.nama_bayi || '',
+    tanggal_lahir: data.tanggal_lahir || '',
+    jenis_kelamin: data.jenis_kelamin || '',
+    nik_ibu_kandung: data.nik_ibu_kandung || '',
+    nama_ibu: data.nama_ibu || '',
+    no_wa: data.no_wa?.replace(/^62/, '0') || '',
+    wa_opt_in: Boolean(data.wa_opt_in),
+    alamat: data.alamat || ''
+  } : emptyBayi()
+  modalBayi.value = true
+}
+
+function buatKodeBayi() {
+  // Kode acak, bukan turunan dari NIK karena NIK merupakan data sensitif.
+  return 'BY-' + crypto.randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()
+}
+
+function cekNIKManual(value, label) {
+  const nik = String(value || '').trim()
+  if (nik && !/^\d{16}$/.test(nik)) throw new Error(`${label} harus tepat 16 digit, atau kosong bila belum tersedia.`)
+  return nik || null
+}
+
+function kunciDuplikat(r) {
+  return [r.nama_bayi, r.tanggal_lahir, r.nama_ibu]
+    .map(x => String(x ?? '').trim().toLocaleLowerCase('id-ID')).join('::')
+}
+
+async function pilihFileBayi(event) {
+  const file = event.target.files?.[0]
+  event.target.value = ''
+  if (!file) return
+  error.value = ''
+  success.value = ''
+  hasilImpor.value = null
+  previewImpor.value = null
+  sedangImpor.value = true
+  try {
+    const hasil = await bacaExcelBayi(file, today())
+    const existingNIK = new Set(bayiIdentitas.value.map(b => b.nik_anak).filter(Boolean))
+    const existingKey = new Set(bayiIdentitas.value.map(kunciDuplikat))
+    const seenNIK = new Set()
+    const seenKey = new Set()
+    const dapat = []
+    const gagal = [...hasil.gagal]
+    for (const { nomorBaris, data } of hasil.valid) {
+      const key = kunciDuplikat(data)
+      const duplikat = (data.nik_anak && (existingNIK.has(data.nik_anak) || seenNIK.has(data.nik_anak))) ||
+        existingKey.has(key) || seenKey.has(key)
+      if (duplikat) {
+        gagal.push({ baris: nomorBaris, alasan: 'Duplikat NIK Anak atau nama + tanggal lahir + nama ibu; data lama tidak ditimpa.' })
+        continue
+      }
+      if (data.nik_anak) seenNIK.add(data.nik_anak)
+      seenKey.add(key)
+      dapat.push({ nomorBaris, data })
+    }
+    previewImpor.value = { nama: file.name, dapat, gagal }
+  } catch (e) {
+    error.value = e.message || 'Tidak bisa membaca Excel.'
+  } finally {
+    sedangImpor.value = false
+  }
+}
+
+async function prosesImporBayi() {
+  if (sedangImpor.value || !previewImpor.value) return
+  sedangImpor.value = true
+  error.value = ''
+  success.value = ''
+  const jobs = previewImpor.value.dapat
+  const gagal = [...previewImpor.value.gagal]
+  let sukses = 0
+  try {
+    // Satu batch SQL (dan semua jadwal trigger) atomik. Jika gagal,
+    // ulangi satu per satu untuk memperoleh pesan kesalahan per baris.
+    for (let i = 0; i < jobs.length; i += 25) {
+      const batch = jobs.slice(i, i + 25)
+      const records = batch.map(({ data }) => ({
+        ...data, kode_bayi: buatKodeBayi(), is_active: true
+      }))
+      try {
+        await imporBatchBayi(records)
+        sukses += records.length
+      } catch (e) {
+        for (let j = 0; j < records.length; j++) {
+          try {
+            await imporBatchBayi([records[j]])
+            sukses++
+          } catch (err) {
+            gagal.push({ baris: batch[j].nomorBaris, alasan: err.code === '23505' ? 'NIK Anak atau kode bayi sudah terdaftar.' : (err.message || 'Gagal menyimpan baris.') })
+          }
+        }
+      }
+    }
+    hasilImpor.value = { sukses, gagal }
+    previewImpor.value = null
+    await reload()
+    success.value = `Import selesai: ${sukses} berhasil, ${gagal.length} dilewati/gagal.`
+  } catch (e) {
+    error.value = e.message || 'Proses import terhenti.'
+  } finally {
+    sedangImpor.value = false
+  }
+}
+
+async function exportBayi() {
+  if (sedangEkspor.value) return
+  sedangEkspor.value = true
+  try {
+    // Export seluruh hasil filter (bukan hanya halaman aktif).
+    await eksporExcelBayi(hasilCariBayi.value, `SIPERO_Data_Bayi_${today()}.xlsx`)
+    success.value = `Berhasil mengekspor ${hasilCariBayi.value.length} data bayi.`
+  } catch (e) { error.value = e.message || 'Gagal export Excel.' }
+  finally { sedangEkspor.value = false }
 }
 
 const jadwalAktif = computed(() => jadwal.value.filter(x => x.bayi_imunisasi?.is_active))
@@ -189,41 +356,54 @@ async function simpanBayi() {
   success.value = ''
   const f = formBayi.value
   const wa = normalizeWa(f.no_wa)
-  if (!f.kode_bayi.trim() || !f.nama_bayi.trim() || !f.nama_ibu.trim() ||
-      !f.tanggal_lahir || f.tanggal_lahir > today() ||
-      !['Laki-laki', 'Perempuan'].includes(f.jenis_kelamin)) {
-    error.value = 'Periksa kode bayi, nama, jenis kelamin, nama ibu, dan tanggal lahir.'
-    return
-  }
-  if (wa && !/^62[0-9]{8,13}$/.test(wa)) {
-    error.value = 'Nomor WhatsApp harus berformat Indonesia (contoh: 081234567890).'
-    return
-  }
-  if (f.wa_opt_in && !wa) {
-    error.value = 'Persetujuan WA hanya dapat diaktifkan jika nomor sudah diisi.'
-    return
-  }
-  saving.value = true
+  let nikAnak, nikIbu
   try {
-    const created = await tambahBayiImunisasi({
-      kode_bayi: f.kode_bayi.trim().toUpperCase(),
+    nikAnak = cekNIKManual(f.nik_anak, 'NIK Anak')
+    nikIbu = cekNIKManual(f.nik_ibu_kandung, 'NIK Ibu Kandung')
+    formatBarisBayi({
+      nik_anak: nikAnak,
       nama_bayi: f.nama_bayi.trim(),
-      nama_ibu: f.nama_ibu.trim(),
       tanggal_lahir: f.tanggal_lahir,
       jenis_kelamin: f.jenis_kelamin,
-      no_wa: wa,
-      wa_opt_in: Boolean(f.wa_opt_in),
+      nik_ibu_kandung: nikIbu,
+      nama_ibu: f.nama_ibu.trim(),
       alamat: f.alamat.trim() || null
-    })
+    }, today())
+    if (wa && !/^62[0-9]{8,13}$/.test(wa)) throw new Error('Nomor WhatsApp tidak valid.')
+    if (f.wa_opt_in && !wa) throw new Error('Nomor WA diperlukan bila menyetujui pengingat WhatsApp.')
+  } catch (e) { error.value = e.message; return }
+  saving.value = true
+  try {
+    const payload = {
+      nik_anak: nikAnak,
+      nama_bayi: f.nama_bayi.trim(),
+      tanggal_lahir: f.tanggal_lahir,
+      jenis_kelamin: f.jenis_kelamin,
+      nik_ibu_kandung: nikIbu,
+      nama_ibu: f.nama_ibu.trim(),
+      alamat: f.alamat.trim() || null,
+      no_wa: wa, wa_opt_in: Boolean(f.wa_opt_in)
+    }
+    if (editBayiId.value) {
+      // DOB & kode tidak dikirim agar jadwal otomatis tetap konsisten.
+      const { tanggal_lahir, ...changes } = payload
+      await perbaruiIdentitasBayi(editBayiId.value, changes)
+      success.value = 'Identitas bayi berhasil diperbarui. Jadwal lama tidak berubah.'
+    } else {
+      const created = await tambahBayiImunisasi({
+        ...payload, kode_bayi: buatKodeBayi()
+      })
+      success.value = `Data ${created.kode_bayi} tersimpan dan jadwal otomatis dibuat.`
+    }
+    modalBayi.value = false
+    editBayiId.value = null
     formBayi.value = emptyBayi()
     await reload()
-    success.value = `Data ${created.kode_bayi} tersimpan. Jadwal imunisasi otomatis sudah dibuat.`
-    pilihTab('jadwal')
   } catch (e) {
-    error.value = e.code === '23505' ? 'Kode bayi sudah digunakan.' : (e.message || 'Gagal menyimpan data bayi.')
-  } finally {
-    saving.value = false
-  }
+    error.value = e.code === '23505'
+      ? 'NIK Anak sudah digunakan / kode bayi duplikat.'
+      : (e.message || 'Gagal menyimpan data bayi.')
+  } finally { saving.value = false }
 }
 
 async function setBayiAktif(row) {
@@ -433,30 +613,97 @@ onMounted(reload)
         </div>
       </section>
 
-      <!-- HALAMAN DATA BAYI: MEKANISME BACKEND ASLI DIPERTAHANKAN -->
+      <!-- DATA BAYI: TABEL LEBAR, REFERENSI TAMPILAN SEHAT INDONESIAKU -->
       <section v-else-if="tab === 'bayi'" class="workspace-section">
-        <div class="workspace-title"><div><span class="eyebrow"><Baby :size="16" /> PELAYANAN IMUNISASI</span><h1>Data Bayi</h1><p>Tambah sasaran imunisasi dan kelola status data yang tersimpan di Supabase.</p></div><button class="secondary" type="button" :disabled="loading" @click="reload"><RefreshCw :size="16" /> Muat Ulang</button></div>
-        <div class="grid-2">
-          <section class="card form-card"><h2><Plus :size="20" /> Tambah Bayi Baru Lahir</h2>
-            <form class="form" @submit.prevent="simpanBayi">
-              <label>Kode Bayi *<input v-model="formBayi.kode_bayi" maxlength="40" required placeholder="BY-001" /></label>
-              <label>Nama Bayi *<input v-model="formBayi.nama_bayi" maxlength="120" required placeholder="Nama bayi" /></label>
-              <label>Tanggal Lahir *<input v-model="formBayi.tanggal_lahir" type="date" required :max="tanggalHariIni" /></label>
-              <label>Jenis Kelamin *<select v-model="formBayi.jenis_kelamin" required><option value="" disabled>Pilih jenis kelamin</option><option>Laki-laki</option><option>Perempuan</option></select></label>
-              <label>Nama Ibu / Wali *<input v-model="formBayi.nama_ibu" maxlength="120" required placeholder="Nama orang tua/wali" /></label>
-              <label>No. WA Orang Tua (opsional)<input v-model="formBayi.no_wa" type="tel" maxlength="18" placeholder="081234567890" /></label>
-              <label class="check"><input v-model="formBayi.wa_opt_in" type="checkbox" /> Orang tua sudah memberikan persetujuan untuk menerima pengingat WhatsApp.</label>
-              <label>Alamat (opsional)<textarea v-model="formBayi.alamat" rows="2" maxlength="300" placeholder="Alamat singkat" /></label>
-              <button class="primary" :disabled="saving"><Plus :size="17" /> {{ saving ? 'Menyimpan...' : 'Simpan Bayi & Buat Jadwal Otomatis' }}</button>
-            </form>
-          </section>
-          <section class="card"><h2><Users :size="20" /> Daftar Bayi</h2><p class="muted">Tanggal lahir tidak dapat diedit langsung karena digunakan untuk membentuk jadwal otomatis.</p>
-            <div class="table-scroll"><table><thead><tr><th>Kode</th><th>Nama Bayi</th><th>Tanggal Lahir</th><th>Nama Ibu</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
-              <tr v-if="!bayi.length"><td colspan="6" class="empty">Belum ada data bayi.</td></tr>
-              <tr v-for="b in bayi" :key="b.id"><td>{{ b.kode_bayi }}</td><td><strong>{{ b.nama_bayi }}</strong></td><td>{{ formatDate(b.tanggal_lahir) }}</td><td>{{ b.nama_ibu }}</td><td><span class="status" :class="b.is_active ? 'selesai' : 'dibatalkan'">{{ b.is_active ? 'Aktif' : 'Nonaktif' }}</span></td><td><button type="button" class="mini" :disabled="saving" @click="setBayiAktif(b)">{{ b.is_active ? 'Nonaktifkan' : 'Aktifkan' }}</button></td></tr>
-            </tbody></table></div>
-          </section>
+        <div class="sumber-bayi-tabs" role="group" aria-label="Tampilan data bayi">
+          <button type="button" :class="{ selected: modeDataBayi === 'capaian' }" @click="modeDataBayi = 'capaian'">Capaian Imunisasi (Excel)</button>
+          <button type="button" :class="{ selected: modeDataBayi === 'sasaran' }" @click="modeDataBayi = 'sasaran'">Sasaran Bayi SIPERO</button>
         </div>
+        <CapaianImunisasiExcel v-if="modeDataBayi === 'capaian'" />
+        <template v-else>
+        <div class="workspace-title bayi-page-head">
+          <div>
+            <span class="eyebrow"><Baby :size="16" /> PELAYANAN IMUNISASI</span>
+            <h1>Data Bayi</h1>
+            <p>Data identitas anak dan ibu kandung yang tersimpan di Supabase.</p>
+          </div>
+          <div class="bayi-toolbar-actions">
+            <button class="secondary" type="button" :disabled="loadingIdentitas" @click="muatBayiIdentitas"><RefreshCw :size="16"/> Muat Ulang</button>
+            <button class="secondary" type="button" :disabled="sedangEkspor || loadingIdentitas" @click="exportBayi"><Download :size="16"/> {{ sedangEkspor ? 'Mengekspor...' : 'Export Excel' }}</button>
+            <button class="secondary" type="button" :disabled="sedangImpor || loadingIdentitas" @click="inputFileBayi?.click()"><Upload :size="16"/> Import Excel</button>
+            <button class="primary" type="button" @click="bukaFormBayi()"><Plus :size="16"/> Tambah Bayi</button>
+            <input ref="inputFileBayi" class="file-hidden" type="file" accept=".xlsx" @change="pilihFileBayi" />
+          </div>
+        </div>
+
+        <section class="card bayi-table-card">
+          <div class="card-header bayi-table-head">
+            <div><h2><Users :size="20"/> Daftar Identitas Bayi</h2><p>{{ hasilCariBayi.length }} data ditampilkan dari {{ bayiIdentitas.length }} bayi terdaftar</p></div>
+            <div class="bayi-filter-row">
+              <label class="input-search"><Search :size="16"/><input v-model="cariBayi" aria-label="Cari bayi" placeholder="Cari NIK, nama, ibu, alamat..." /></label>
+              <select v-model="filterKelamin" aria-label="Filter jenis kelamin" class="bayi-select">
+                <option value="semua">Semua jenis kelamin</option>
+                <option value="Laki-laki">Laki-laki</option>
+                <option value="Perempuan">Perempuan</option>
+              </select>
+            </div>
+          </div>
+          <p class="bayi-privacy-note"><ShieldCheck :size="15"/> Data NIK termasuk data pribadi. Unduh Excel hanya di perangkat dan akun petugas yang berwenang.</p>
+          <div v-if="loadingIdentitas" class="loading">Memuat tabel bayi...</div>
+          <div v-else class="table-scroll bayi-table-scroll">
+            <table class="bayi-table">
+              <thead>
+                <tr>
+                  <th>No</th>
+                  <th>NIK Anak</th>
+                  <th>Nama Anak</th>
+                  <th>Tanggal Lahir Anak</th>
+                  <th>Jenis Kelamin Anak</th>
+                  <th>NIK Ibu Kandung</th>
+                  <th>Nama Ibu Kandung</th>
+                  <th>Alamat</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-if="!tampilBayi.length"><td colspan="9" class="empty">Tidak ada data bayi sesuai pencarian.</td></tr>
+                <tr v-for="(b, index) in tampilBayi" :key="b.id">
+                  <td>{{ (halamanBayi - 1) * limitBayi + index + 1 }}</td>
+                  <td class="nik-cell">{{ b.nik_anak || '—' }}</td>
+                  <td><strong>{{ b.nama_bayi }}</strong><small><span class="status" :class="b.is_active ? 'selesai' : 'dibatalkan'">{{ b.is_active ? 'Aktif' : 'Nonaktif' }}</span></small></td>
+                  <td>{{ formatDate(b.tanggal_lahir) }}</td>
+                  <td>{{ b.jenis_kelamin }}</td>
+                  <td class="nik-cell">{{ b.nik_ibu_kandung || '—' }}</td>
+                  <td>{{ b.nama_ibu }}</td>
+                  <td class="alamat-cell">{{ b.alamat || '—' }}</td>
+                  <td><div class="bayi-row-actions">
+                    <button class="mini" type="button" @click="detailBayi = b"><Eye :size="15"/> Detail</button>
+                    <button class="mini" type="button" @click="bukaFormBayi(b)"><Pencil :size="14"/> Ubah</button>
+                    <button class="mini" type="button" :disabled="saving" @click="setBayiAktif(b)">{{ b.is_active ? 'Nonaktifkan' : 'Aktifkan' }}</button>
+                  </div></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="bayi-table-footer">
+            <span>Menampilkan {{ hasilCariBayi.length ? (halamanBayi - 1) * limitBayi + 1 : 0 }}–{{ Math.min(halamanBayi * limitBayi, hasilCariBayi.length) }} dari {{ hasilCariBayi.length }}</span>
+            <div class="bayi-pagination"><button type="button" :disabled="halamanBayi === 1" aria-label="Halaman sebelumnya" @click="halamanBayi--"><ChevronLeft :size="16"/></button><strong>{{ halamanBayi }} / {{ totalHalamanBayi }}</strong><button type="button" :disabled="halamanBayi >= totalHalamanBayi" aria-label="Halaman berikutnya" @click="halamanBayi++"><ChevronRight :size="16"/></button></div>
+          </div>
+        </section>
+
+        <section v-if="previewImpor" class="card import-review">
+          <h2><FileSpreadsheet :size="20"/> Konfirmasi Import Excel</h2>
+          <p>File: <strong>{{ previewImpor.nama }}</strong></p>
+          <p>{{ previewImpor.dapat.length }} baris valid siap ditambahkan. {{ previewImpor.gagal.length }} baris duplikat atau tidak valid akan dilewati.</p>
+          <p class="muted">Setiap bayi baru akan dibuatkan jadwal otomatis oleh trigger Supabase. Data lama tidak ditimpa.</p>
+          <div class="bayi-toolbar-actions">
+            <button class="primary" type="button" :disabled="sedangImpor || !previewImpor.dapat.length" @click="prosesImporBayi">{{ sedangImpor ? 'Mengimpor...' : `Proses Import ${previewImpor.dapat.length} Data` }}</button>
+            <button class="secondary" type="button" :disabled="sedangImpor" @click="previewImpor = null">Batal</button>
+            <button v-if="previewImpor.gagal.length" class="secondary" type="button" @click="eksporKesalahanImpor(previewImpor.gagal)">Unduh laporan masalah</button>
+          </div>
+        </section>
+        <section v-if="hasilImpor && hasilImpor.gagal.length" class="card import-review"><h2>Ringkasan Hasil Import</h2><p>{{ hasilImpor.sukses }} berhasil · {{ hasilImpor.gagal.length }} gagal/dilewati</p><button class="secondary" type="button" @click="eksporKesalahanImpor(hasilImpor.gagal)">Unduh daftar baris gagal (.csv)</button></section>
+        </template>
       </section>
 
       <!-- JADWAL: ACCORDION DAN MODAL ORIGINAL TETAP BERFUNGSI -->
@@ -481,6 +728,24 @@ onMounted(reload)
       </section>
     </template>
 
+    <!-- FORM IDENTITAS BAYI DALAM MODAL: tampilan tabel tidak dipersempit -->
+    <div v-if="modalBayi" class="modal-backdrop" @click.self="!saving && (modalBayi = false)">
+      <form class="modal modal-bayi" @submit.prevent="simpanBayi">
+        <div class="modal-head"><h2><Baby :size="19"/> {{ editBayiId ? 'Ubah Identitas Bayi' : 'Tambah Bayi Baru' }}</h2><button class="icon-button" type="button" :disabled="saving" @click="modalBayi = false"><X :size="20"/></button></div>
+        <div v-if="error" class="alert error" role="alert"><AlertCircle :size="16"/> {{ error }}</div>
+        <p class="muted">NIK 16 digit dapat dikosongkan bila belum tersedia. Tanggal lahir yang sudah membuat jadwal tidak dapat diubah di sini.</p>
+        <label>NIK Anak<input v-model="formBayi.nik_anak" type="text" inputmode="numeric" maxlength="16" pattern="[0-9]{16}" placeholder="16 digit (opsional)" /></label>
+        <label>Nama Anak *<input v-model="formBayi.nama_bayi" required maxlength="120" placeholder="Nama anak" /></label>
+        <div class="modal-cols"><label>Tanggal Lahir Anak *<input v-model="formBayi.tanggal_lahir" required type="date" :max="tanggalHariIni" :disabled="Boolean(editBayiId)" /></label><label>Jenis Kelamin Anak *<select v-model="formBayi.jenis_kelamin" required><option value="" disabled>Pilih jenis kelamin</option><option>Laki-laki</option><option>Perempuan</option></select></label></div>
+        <label>NIK Ibu Kandung<input v-model="formBayi.nik_ibu_kandung" type="text" inputmode="numeric" maxlength="16" pattern="[0-9]{16}" placeholder="16 digit (opsional)" /></label>
+        <label>Nama Ibu Kandung *<input v-model="formBayi.nama_ibu" required maxlength="120" placeholder="Nama ibu kandung" /></label>
+        <label>Alamat<textarea v-model="formBayi.alamat" maxlength="300" rows="2" placeholder="Alamat tempat tinggal" /></label>
+        <label>No. WA Orang Tua (opsional)<input v-model="formBayi.no_wa" type="tel" maxlength="18" placeholder="081234567890" /></label>
+        <label class="check"><input v-model="formBayi.wa_opt_in" type="checkbox" /> Ada persetujuan untuk menerima pengingat WhatsApp</label>
+        <div class="bayi-toolbar-actions"><button class="secondary" type="button" :disabled="saving" @click="modalBayi = false">Batal</button><button class="primary" type="submit" :disabled="saving"><Plus :size="16"/> {{ saving ? 'Menyimpan...' : editBayiId ? 'Simpan Perubahan' : 'Simpan & Buat Jadwal' }}</button></div>
+      </form>
+    </div>
+
     <div v-if="modalJadwal" class="modal-backdrop" @click.self="!saving && (modalJadwal = null)">
       <form class="modal" @submit.prevent="simpanJadwal">
         <div class="modal-head"><h2>Perbarui Jadwal Imunisasi</h2><button type="button" class="icon-button" aria-label="Tutup" :disabled="saving" @click="modalJadwal = null"><X :size="20" /></button></div>
@@ -497,7 +762,7 @@ onMounted(reload)
 
     <div v-if="modalSesi" class="modal-backdrop" @click.self="modalSesi = false"><section class="modal" role="dialog" aria-modal="true" aria-label="Informasi sesi rutin"><div class="modal-head"><h2><Settings2 :size="20" /> Informasi Sesi Rutin</h2><button class="icon-button" type="button" aria-label="Tutup" @click="modalSesi = false"><X :size="20" /></button></div><p class="muted">Sesi BCG rutin terjadwal setiap tanggal {{ hariSesi }} atau menyesuaikan akhir bulan. Ini hanya tampilan informasi dan tidak mengubah pengaturan database.</p><div v-for="m in master.filter(x => x.aktif)" :key="m.kode_tahap" class="master-item"><strong>{{ m.nama_tahap }}</strong><small>{{ (m.jenis_imunisasi || []).join(', ') }}</small></div><button class="primary" type="button" @click="modalSesi = false">Tutup</button></section></div>
 
-    <div v-if="detailBayi" class="modal-backdrop" @click.self="detailBayi = null"><section class="modal" role="dialog" aria-modal="true" aria-label="Detail bayi"><div class="modal-head"><h2><Baby :size="20" /> Detail Bayi</h2><button class="icon-button" type="button" aria-label="Tutup" @click="detailBayi = null"><X :size="20" /></button></div><div class="detail-grid"><span>Kode</span><strong>{{ detailBayi.kode_bayi }}</strong><span>Nama Bayi</span><strong>{{ detailBayi.nama_bayi }}</strong><span>Tanggal Lahir</span><strong>{{ formatDate(detailBayi.tanggal_lahir) }}</strong><span>Nama Ibu / Wali</span><strong>{{ detailBayi.nama_ibu }}</strong><span>Status</span><strong>{{ detailBayi.is_active ? 'Aktif' : 'Nonaktif' }}</strong></div><button class="primary" type="button" @click="detailBayi = null; pilihTab('bayi')">Lihat Daftar Bayi <ArrowRight :size="16" /></button></section></div>
+    <div v-if="detailBayi" class="modal-backdrop" @click.self="detailBayi = null"><section class="modal" role="dialog" aria-modal="true" aria-label="Detail bayi"><div class="modal-head"><h2><Baby :size="20" /> Detail Bayi</h2><button class="icon-button" type="button" aria-label="Tutup" @click="detailBayi = null"><X :size="20" /></button></div><div class="detail-grid"><span>Kode</span><strong>{{ detailBayi.kode_bayi }}</strong><span>NIK Anak</span><strong>{{ detailBayi.nik_anak || "—" }}</strong><span>Nama Anak</span><strong>{{ detailBayi.nama_bayi }}</strong><span>Tanggal Lahir</span><strong>{{ formatDate(detailBayi.tanggal_lahir) }}</strong><span>Jenis Kelamin</span><strong>{{ detailBayi.jenis_kelamin }}</strong><span>NIK Ibu Kandung</span><strong>{{ detailBayi.nik_ibu_kandung || "—" }}</strong><span>Nama Ibu Kandung</span><strong>{{ detailBayi.nama_ibu }}</strong><span>Alamat</span><strong>{{ detailBayi.alamat || "—" }}</strong><span>Status</span><strong>{{ detailBayi.is_active ? 'Aktif' : 'Nonaktif' }}</strong></div><button class="primary" type="button" @click="detailBayi = null; pilihTab('bayi')">Lihat Daftar Bayi <ArrowRight :size="16" /></button></section></div>
   </main>
 </template>
 
@@ -519,4 +784,32 @@ onMounted(reload)
 .alert{display:flex;gap:9px;align-items:center;border-radius:10px;padding:12px 14px;margin-bottom:16px;font-size:13px}.alert.error{background:#fff0f0;color:#a73232}.alert.success{background:#e8fff0;color:#087146}.loading,.empty{padding:24px;text-align:center;color:#6c8b7d;font-size:12px}.loading{display:flex;align-items:center;justify-content:center;gap:10px}.spin{animation:rot 1s linear infinite}@keyframes rot{to{transform:rotate(360deg)}}
 .modal-backdrop{position:fixed;inset:0;z-index:1000;background:#102b239c;display:flex;justify-content:center;align-items:center;padding:18px}.modal{display:grid;gap:13px;background:#fff;border-radius:17px;padding:24px;max-width:480px;width:100%;box-sizing:border-box;max-height:90vh;overflow:auto}.modal-head{display:flex;align-items:center;justify-content:space-between}.icon-button{border:0;background:transparent;cursor:pointer;color:#1a5543}.detail-grid{display:grid;grid-template-columns:140px 1fr;gap:10px;font-size:13px}.detail-grid span{color:#6e8779}.master-item{border-bottom:1px solid #edf2ee;padding:9px 0;font-size:12px}.master-item small{display:block;color:#6e8779;margin-top:4px}.clinical-note{padding:13px;border:1px solid #f3dfb9;background:#fff8e9;border-radius:11px;color:#645028;font-size:12px;margin:0}.im-content button:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:1300px){.dashboard-top-grid{grid-template-columns:1.2fr 1fr}.upcoming-card{grid-column:span 2}.upcoming-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 22px}}@media(max-width:1000px){.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.dashboard-bottom-grid,.grid-2{grid-template-columns:1fr}.dashboard-top-grid{grid-template-columns:1fr 1fr}.chart-card{grid-column:span 2}}@media(max-width:660px){.im-content{padding:14px 12px 30px}.hero-banner{padding:19px;min-height:145px}.hero-art{opacity:.16;right:-30px}.hero-copy h1{font-size:20px}.hero-copy p{font-size:12px}.kpi-grid{gap:9px}.kpi{min-height:104px;padding:13px 10px;gap:8px}.kpi-icon{width:38px;height:38px}.kpi-icon svg{width:21px}.kpi strong{font-size:24px}.kpi p{font-size:11px}.kpi-watermark{display:none}.dashboard-top-grid{grid-template-columns:1fr}.chart-card,.upcoming-card{grid-column:auto}.upcoming-list{display:block}.donut-content{flex-wrap:wrap}.card{padding:16px}.workspace-title{flex-wrap:wrap}.table-heading{flex-wrap:wrap}.input-search input{width:150px}.date-chip{font-size:9px}.card-header{flex-wrap:wrap}}@media(max-width:390px){.kpi-grid{grid-template-columns:1fr}.donut{width:155px;height:155px}}
+
+
+
+/* Tabel Data Bayi ala Riwayat Pos Imunisasi */
+.bayi-page-head{align-items:flex-end}.bayi-toolbar-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.file-hidden{display:none}.bayi-table-card{padding:22px 20px}.bayi-table-head{align-items:center;flex-wrap:wrap}.bayi-filter-row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}.bayi-select{border:1px solid #cfe2d8;border-radius:9px;background:#fff;padding:10px 12px;color:#265547;font-size:12px}.bayi-privacy-note{display:flex;align-items:center;gap:7px;color:#668579;font-size:11px;background:#f3faf6;padding:9px 11px;border-radius:9px;margin:0 0 13px}.bayi-table-scroll{max-width:100%;overflow:auto}.bayi-table{min-width:1120px}.table-scroll .bayi-table th{background:#e6f4ec;color:#254c3d;line-height:1.4;white-space:nowrap;position:sticky;top:0;z-index:1}.table-scroll .bayi-table td{border-bottom:1px solid #e8efec;line-height:1.45}.bayi-table tbody tr:nth-child(even){background:#f8faf9}.bayi-table .nik-cell{font-variant-numeric:tabular-nums;white-space:nowrap}.bayi-table .alamat-cell{min-width:165px;max-width:280px;white-space:normal}.bayi-table td:nth-child(3){min-width:150px}.bayi-table td:nth-child(9){min-width:220px}.bayi-table td small{display:block;margin-top:7px}.bayi-row-actions{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.bayi-table-footer{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-top:15px;color:#6c8577;font-size:12px}.bayi-pagination{display:flex;align-items:center;gap:9px}.bayi-pagination strong{font-size:12px;color:#176249}.bayi-pagination button{display:grid;place-items:center;border:1px solid #d5e6dd;border-radius:8px;background:#fff;width:32px;height:32px;cursor:pointer}.import-review{display:grid;gap:12px}.import-review p{margin:0;font-size:13px}.modal-bayi{max-width:680px}.modal-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.modal-bayi .check{display:flex;align-items:center;gap:8px}.modal-bayi .check input{width:auto}.modal-bayi .bayi-toolbar-actions{justify-content:flex-end;padding-top:9px}@media(max-width:700px){.bayi-page-head{align-items:stretch}.bayi-toolbar-actions .secondary,.bayi-toolbar-actions .primary{flex:1;white-space:nowrap}.modal-cols{grid-template-columns:1fr}.bayi-table-footer{align-items:flex-start;flex-direction:column}}
+
+.sumber-bayi-tabs{display:flex;align-items:center;gap:7px;flex-wrap:wrap;border-bottom:1px solid #d8e8dd;padding-bottom:10px}.sumber-bayi-tabs button{background:#fff;color:#426f5c;border:1px solid #cfe2d5;border-radius:9px;padding:10px 14px;font-size:12px;font-weight:800;cursor:pointer}.sumber-bayi-tabs button.selected{background:#078e6d;color:white;border-color:#078e6d}
+
+/* Capaian Imunisasi: batasi lebar grid, biarkan tabel scroll sendiri */
+.im-content {
+  width: 100%;
+  max-width: 1680px;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.workspace-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.workspace-section > * {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
 </style>
