@@ -1,0 +1,9 @@
+/* Khusus pilihan tampilan tabel pengeluaran obat vs pasien aktif. */
+.patient-page { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+.patient-page .patient-excel-tabs { display: flex; flex-wrap: wrap; gap: 9px; margin: 16px 0 18px; }
+.patient-page .patient-excel-tab { padding: 11px 16px; border: 1px solid #cfe6d9; background: #fff; color: #245748; border-radius: 10px; font-size: 12px; font-weight: 750; cursor: pointer; }
+.patient-page .patient-excel-tab.selected { background: #087e5e; border-color: #087e5e; color: #fff; }
+.patient-page .patient-excel-tab:focus-visible { outline: 2px solid #087e5e; outline-offset: 2px; }
+/* Tabel selebar apa pun tidak boleh menggeser sidebar. */
+.patient-page .patient-table, .patient-page .table-panel { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.patient-page .table-scroll { max-width: 100%; min-width: 0; overflow-x: auto; }

@@ -34,6 +34,8 @@ import {
   deletePengingat
 } from '../services/pengingatService'
 import '../assets/pasien.css'
+import '../assets/pasienExcelTabs.css'
+import PengeluaranObatExcel from '../components/PengeluaranObatExcel.vue'
 
 const layananOptions = ['Umum', 'KIA', 'Imunisasi', 'Gigi', 'Gizi', 'CKG', 'Lainnya']
 const genderOptions = ['Laki-laki', 'Perempuan', 'Tidak dicantumkan']
@@ -52,6 +54,7 @@ const emptyForm = () => ({
 })
 
 const rows = ref([])
+const activePatientTable = ref('excel')
 const loading = ref(false)
 const saving = ref(false)
 const deletingId = ref(null)
@@ -406,6 +409,7 @@ function add() {
   modal.value = true
 }
 
+
 function edit(row) {
   editingId.value = row.id
   form.value = {
@@ -551,13 +555,13 @@ onMounted(refresh)
         <p>Kelola kontak pasien dan jadwalkan pengingat pengambilan obat melalui WhatsApp.</p>
       </div>
       <div class="heading-actions">
-        <button type="button" class="secondary-button" :disabled="loading" @click="refresh">
+        <button v-if="activePatientTable === 'sistem'" type="button" class="secondary-button" :disabled="loading" @click="refresh">
           <RefreshCw :size="16" :class="{ 'patient-spin': loading }"/> Muat Ulang
         </button>
-        <button type="button" class="secondary-button" :disabled="!filtered.length" @click="exportCsv">
+        <button v-if="activePatientTable === 'sistem'" type="button" class="secondary-button" :disabled="!filtered.length" @click="exportCsv">
           <Download :size="16" /> Ekspor CSV
         </button>
-        <button type="button" class="primary-button" @click="add">
+        <button v-if="activePatientTable === 'sistem'" type="button" class="primary-button" @click="add">
           <Plus :size="18" /> Tambah Pasien
         </button>
       </div>
@@ -571,13 +575,24 @@ onMounted(refresh)
       <button type="button" aria-label="Tutup pemberitahuan" @click="success=''">×</button>
     </div>
 
-    <div class="patient-summary">
+    <div class="patient-excel-tabs" role="group" aria-label="Pilih jenis tabel pasien">
+      <button type="button" class="patient-excel-tab"
+        :class="{ selected: activePatientTable === 'excel' }"
+        @click="activePatientTable = 'excel'">Pengeluaran Obat (Excel)</button>
+      <button type="button" class="patient-excel-tab"
+        :class="{ selected: activePatientTable === 'sistem' }"
+        @click="activePatientTable = 'sistem'">Pasien & Pengingat Aktif</button>
+    </div>
+
+    <PengeluaranObatExcel v-if="activePatientTable === 'excel'" />
+
+    <div v-if="activePatientTable === 'sistem'" class="patient-summary">
       <div><span>Total data dimuat</span><strong>{{ rows.length }}</strong></div>
       <div><span>Status aktif</span><strong>{{ rows.filter(r => r.status === 'Aktif').length }}</strong></div>
       <div><span>Ditampilkan</span><strong>{{ filtered.length }}</strong></div>
     </div>
 
-    <section class="panel table-panel patient-table">
+    <section v-if="activePatientTable === 'sistem'" class="panel table-panel patient-table">
       <div class="table-toolbar patient-toolbar">
         <div class="search-box"><Search :size="18"/>
           <input v-model="search" type="search" aria-label="Cari pasien" placeholder="Cari kode, nama, nomor WA..." />
