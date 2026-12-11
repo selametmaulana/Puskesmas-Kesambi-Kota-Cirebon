@@ -4,7 +4,7 @@ import { getCurrentRole } from '../store/roleAuth'
 import {
   FileSpreadsheet, Upload, Download, RefreshCw, Search,
   CalendarDays, ShieldCheck, AlertCircle, CheckCircle2,
-  ChevronLeft, ChevronRight, UserPlus, X, MessageCircle
+  ChevronLeft, ChevronRight, Clock3, Pencil, X, MessageCircle
 } from 'lucide-vue-next'
 import {
   bacaLaporanPengeluaranObat,
@@ -14,6 +14,7 @@ import {
   simpanRencanaPengeluaranObat
 } from '../services/pengeluaranObatExcelService'
 
+const emit = defineEmits(['jadwalkan'])
 const canImport = ref(false)
 const rows = ref([])
 const loading = ref(false)
@@ -325,7 +326,10 @@ onMounted(async () => {
               <td><span class="date-cell"><CalendarDays :size="15" /> {{ tampilTanggal(row.tanggal_rencana_pengambilan_obat) }}</span></td>
               <td>
                 <div class="aksi-rencana">
-                  <button v-if="canImport" type="button" class="reg-btn small" @click="bukaRencana(row)"><UserPlus :size="15" /> Siapkan Pengingat</button>
+                  <button v-if="canImport" type="button" class="reg-btn small"
+                    title="Jadwalkan Pengingat Obat" :aria-label="'Jadwalkan pengingat untuk ' + row.nama_pasien"
+                    @click="emit('jadwalkan', row)"><Clock3 :size="18" /></button>
+                  <button v-if="canImport" type="button" class="reg-btn small" title="Edit rencana register" @click="bukaRencana(row)"><Pencil :size="15" /> Edit</button>
                   <a v-if="canImport && tautanWA(row)" class="reg-btn small" :href="tautanWA(row)"
                     target="_blank" rel="noopener noreferrer" title="Buka WhatsApp; petugas harus menekan Kirim">
                     <MessageCircle :size="15" /> Buka WA
@@ -350,8 +354,8 @@ onMounted(async () => {
     <div v-if="rencanaAktif" class="reg-modal-backdrop" @click.self="tutupRencana">
       <form class="reg-modal" role="dialog" aria-modal="true" aria-labelledby="judul-rencana" @submit.prevent="simpanRencana">
         <header class="reg-modal-header">
-          <div><h3 id="judul-rencana">Siapkan Pengingat Pengambilan Obat</h3>
-            <p>Data mengikuti header Excel Pengeluaran Obat.</p></div>
+          <div><h3 id="judul-rencana">Edit Rencana di Register</h3>
+            <p>Gunakan ikon jam untuk membuat jadwal WhatsApp.</p></div>
           <button type="button" class="close-btn" aria-label="Tutup formulir" :disabled="menyimpanRencana" @click="tutupRencana"><X :size="20" /></button>
         </header>
 
