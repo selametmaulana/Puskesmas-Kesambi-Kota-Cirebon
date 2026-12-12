@@ -55,8 +55,9 @@ function getSalamWIB(): string {
   return 'Selamat malam'
 }
 
+
 // ============================================
-// TEMPLATE PESAN WHATSAPP SIPERO
+// TEMPLATE PESAN WHATSAPP SI ELING
 // ============================================
 
 function buatPesanPengingat(
@@ -65,30 +66,43 @@ function buatPesanPengingat(
 
   const salam = getSalamWIB()
 
-  const tanggalJadwal = displayWIB(jadwalAmbil)
+  const tanggal = new Date(jadwalAmbil)
 
-  return `${salam}, kami dari *Puskesmas Kesambi Kota Cirebon*.
+  // Format hari dan tanggal
+  const hariTanggal = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  }).format(tanggal)
 
-*INFO PENTING JADWAL PENGAMBILAN OBAT*
+  // Format jam dan menit WIB
+  const waktu = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  }).format(tanggal).replace(':', '.')
 
-• Diinformasikan kepada Bapak/Ibu bahwa jadwal pengambilan obat telah ditetapkan pada:
+  return `${salam}, Bapak/Ibu.
 
-*${tanggalJadwal}*
+PENGINGAT JADWAL KUNJUNGAN – PUSKESMAS KESAMBI
 
-• Pasien dimohon datang ke *Puskesmas Kesambi Kota Cirebon* sesuai tanggal dan waktu yang telah ditentukan.
+Hari/Tanggal: ${hariTanggal}
 
-• Mohon membawa dokumen atau persyaratan pengambilan obat jika diperlukan.
+Waktu: Pukul ${waktu} WIB
 
-*INFORMASI LEBIH LANJUT*
+Lokasi: Puskesmas Kesambi, Kota Cirebon
 
-• WhatsApp: *+62 821-1762-1859* (chat only)
+Mohon hadir tepat waktu dan membawa persyaratan yang diperlukan. Jika jadwal berubah atau sudah berkunjung, silakan konfirmasi ke petugas.
+
+Info & Konfirmasi (Chat Only):
+WA: *+62 821-1762-1859*
 
 Terima kasih.
 
-*Puskesmas Kesambi*
-Kota Cirebon
-
-_Pesan ini dikirim otomatis oleh Sistem Informasi Pengingat Pengambilan Obat (SIPERO). Jika jadwal berubah atau obat sudah diambil, silakan konfirmasi kepada petugas._`
+Pesan otomatis – SI ELING (Sistem Informasi Elektronik Pengingat) Puskesmas Kesambi`
 }
 
 // ============================================
