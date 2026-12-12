@@ -4,7 +4,7 @@ import { getCurrentRole } from '../store/roleAuth'
 import {
   FileSpreadsheet, Upload, Download, RefreshCw, Search,
   CalendarDays, ShieldCheck, AlertCircle, CheckCircle2,
-  ChevronLeft, ChevronRight, Clock3, Pencil, X, MessageCircle
+  ChevronLeft, ChevronRight, Clock3, Pencil, X
 } from 'lucide-vue-next'
 import {
   bacaLaporanPengeluaranObat,
@@ -102,28 +102,6 @@ async function simpanRencana() {
   } finally {
     menyimpanRencana.value = false
   }
-}
-
-// Pesan netral tanpa nama obat, diagnosis, atau status klinis.
-// Tautan ini hanya membuka WhatsApp; petugas tetap perlu menekan Kirim.
-function tautanWA(row) {
-  if (!row.wa_opt_in || !row.no_hp || !row.tanggal_rencana_pengambilan_obat) return null
-  if (row.tanggal_rencana_pengambilan_obat < new Intl.DateTimeFormat('sv-SE', {
-    timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit'
-  }).format(new Date())) return null
-  let phone
-  try { phone = nomorWA(row.no_hp) } catch { return null }
-  if (!phone) return null
-  const pesan = [
-    'PUSKESMAS KESAMBI KOTA CIREBON',
-    'Pengingat jadwal pelayanan',
-    '',
-    `Kami mengingatkan jadwal kunjungan Anda pada ${tampilTanggal(row.tanggal_rencana_pengambilan_obat)} di Puskesmas Kesambi Kota Cirebon.`,
-    'Apabila berhalangan, silakan hubungi petugas.',
-    '',
-    'Jika tidak ingin menerima pengingat berikutnya, beri tahu petugas kami.'
-  ].join('\n')
-  return `https://wa.me/${phone}?text=${encodeURIComponent(pesan)}`
 }
 
 function tampilTanggal(iso) {
@@ -242,6 +220,7 @@ async function exportExcel() {
   }
 }
 
+defineExpose({ muat })
 onMounted(async () => {
   try {
     const account = await getCurrentRole()
@@ -330,10 +309,7 @@ onMounted(async () => {
                     title="Jadwalkan Pengingat Obat" :aria-label="'Jadwalkan pengingat untuk ' + row.nama_pasien"
                     @click="emit('jadwalkan', row)"><Clock3 :size="18" /></button>
                   <button v-if="canImport" type="button" class="reg-btn small" title="Edit rencana register" @click="bukaRencana(row)"><Pencil :size="15" /> Edit</button>
-                  <a v-if="canImport && tautanWA(row)" class="reg-btn small" :href="tautanWA(row)"
-                    target="_blank" rel="noopener noreferrer" title="Buka WhatsApp; petugas harus menekan Kirim">
-                    <MessageCircle :size="15" /> Buka WA
-                  </a>
+                  <!-- WA manual tersedia di tabel jadwal untuk mencegah kirim ganda. -->
                 </div>
               </td>
             </tr>
@@ -366,7 +342,7 @@ onMounted(async () => {
           <label class="reg-field-wide">Alamat Lengkap <textarea :value="rencanaAktif.alamat_lengkap || '—'" rows="2" readonly /></label>
           <label class="reg-field-wide">Daftar Obat <textarea :value="rencanaAktif.daftar_obat" rows="2" readonly /></label>
           <label>No HP / WhatsApp
-            <input v-model="formRencana.no_hp" type="tel" inputmode="tel" maxlength="18" placeholder="081234567890 (boleh kosong)" autocomplete="off" />
+            <input v-model="formRencana.no_hp" @input="formRencana.wa_opt_in=false; formRencana.wa_opt_in_sumber=''" type="tel" inputmode="tel" maxlength="18" placeholder="081234567890 (boleh kosong)" autocomplete="off" />
           </label>
           <label>Tanggal Rencana Pengambilan Obat
             <input v-model="formRencana.tanggal" type="date" />

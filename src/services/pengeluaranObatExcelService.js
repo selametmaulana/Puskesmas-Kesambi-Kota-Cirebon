@@ -145,7 +145,7 @@ export async function bacaLaporanPengeluaranObat(file) {
 export async function listPengeluaranObat() {
   const { data, error } = await supabase
     .from('register_pengeluaran_obat')
-    .select('id,id_pasien_sumber,nama_pasien,alamat_lengkap,daftar_obat,no_hp,tanggal_rencana_pengambilan_obat,periode_awal,periode_akhir,created_at')
+    .select('id,id_pasien_sumber,nama_pasien,alamat_lengkap,daftar_obat,no_hp,updated_at,wa_opt_in,wa_opt_in_sumber,tanggal_rencana_pengambilan_obat,periode_awal,periode_akhir,created_at')
     .order('periode_awal', { ascending: false })
     .order('created_at', { ascending: false })
     .limit(1000)

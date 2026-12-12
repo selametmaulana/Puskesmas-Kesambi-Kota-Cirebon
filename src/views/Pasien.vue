@@ -1,4 +1,5 @@
 <script setup>
+import { supabase } from '../services/supabase'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import {
   Users, 
@@ -190,20 +191,22 @@ function eligibleRecipient(p) {
     /^62[0-9]{8,13}$/.test(normalizeWa(p.no_wa))
 }
 
-function matchesRegister(row, p) {
-  const code = normalizeIdentity(row.id_pasien_sumber)
-  const name = normalizeIdentity(row.nama_pasien)
-  if (!eligibleRecipient(p) || !name || name !== normalizeIdentity(p.nama_lengkap)) return false
-  if (String(row.no_hp ?? '').trim()) return normalizeWa(row.no_hp) === normalizeWa(p.no_wa)
-  return !!code && code === normalizeIdentity(p.kode_pasien)
-}
+const excelTable = ref(null)
+const details = ref({})
+const candidates = computed(() => excelSource.value ? rows.value.filter(p =>
+  normalizeIdentity(p.nama_lengkap) === normalizeIdentity(excelSource.value.nama_pasien)
+  && eligibleRecipient(p) && normalizeWa(p.no_wa) === normalizeWa(details.value.hp)) : [])
 
-const candidates = computed(() => excelSource.value
-  ? rows.value.filter(p => matchesRegister(excelSource.value, p)) : [])
+function resetExcelChoice() {
+  verifiedRecipient.value = false
+  details.value.shared = false
+  reminderForm.value.pasienId = ''
+}
 
 function scheduleExcel(row) {
   excelSource.value = row
   verifiedRecipient.value = false
+  details.value = { hp:row.no_hp || '', birth:'', gender:'', source:'', shared:false }
   const day = String(row.tanggal_rencana_pengambilan_obat || '').slice(0, 10)
   reminderForm.value = {
     pasienId: candidates.value.length === 1 ? candidates.value[0].id : '',
@@ -231,11 +234,15 @@ async function saveReminder() {
   reminderError.value = ''
   const { pasienId, tanggalWIB, catatan, autoH3 } = reminderForm.value
   const patient = pasienById.value.get(pasienId)
-  if (excelSource.value && (!verifiedRecipient.value || !candidates.value.some(p => p.id === pasienId))) {
-    reminderError.value = 'Cocokkan identitas dan nomor WhatsApp penerima terlebih dahulu.'
+  const x = excelSource.value
+  const d = details.value
+  if (x && (!verifiedRecipient.value || !pasienId || !d.source ||
+      !/^62[0-9]{8,13}$/.test(normalizeWa(d.hp)) ||
+      (pasienId !== 'new' && !candidates.value.some(p => p.id === pasienId)))) {
+    reminderError.value = 'Periksa penerima, nomor WA dan izin WhatsApp.'
     return
   }
-  if (!eligibleRecipient(patient)) {
+  if (!x && !eligibleRecipient(patient)) {
     reminderError.value = 'Periksa status aktif, nomor WA, dan persetujuan pasien.'
     return
   }
@@ -260,11 +267,27 @@ async function saveReminder() {
   pageError.value = ''
   reminderSaving.value = true
   try {
-    await tambahPengingat({ pasienId, jadwalISO: date.toISOString(), catatan: catatan.trim().slice(0, 250), otomatisH3: autoH3 })
+    let savedId
+    if (x) {
+      const { data, error } = await supabase.rpc('sipero_jadwal_excel', {
+        reg:x.id, versi:x.updated_at ?? null, kode:x.id_pasien_sumber, nama:x.nama_pasien,
+        hp:normalizeWa(d.hp), sumber:d.source, terverifikasi:verifiedRecipient.value,
+        pilih:pasienId === 'new' ? null : pasienId,
+        lahir:pasienId === 'new' ? d.birth : null, gender:pasienId === 'new' ? d.gender : null,
+        ambil:date.toISOString(), otomatis:autoH3, catatan:catatan.trim().slice(0,250),
+        nomor_bersama:d.shared
+      })
+      if (error) throw error
+      savedId = data
+    } else await tambahPengingat({ pasienId, jadwalISO: date.toISOString(), catatan: catatan.trim().slice(0, 250), otomatisH3: autoH3 })
     reminderModal.value = false
     search.value = '' 
     success.value = autoH3 ? 'Jadwal H-3 tersimpan di Supabase. Pengiriman otomatis hanya berjalan jika Meta Cloud API dan Supabase Cron aktif.' : 'Jadwal manual tersimpan. Klik Buka WA dan kirim melalui WhatsApp Web.'
-    await refreshReminders()
+    if (x) {
+      await Promise.all([refresh(), excelTable.value?.muat()])
+      if (!pageError.value && !reminders.value.some(r => r.id === savedId))
+        pageError.value = 'Jadwal tersimpan, tetapi belum terlihat. Cek izin baca atau batas daftar sebelum mengulangi.'
+    } else await refreshReminders()
     if (!pageError.value) {
       await nextTick()
       schedulePanel.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -635,7 +658,7 @@ onMounted(refresh)
         @click="activePatientTable = 'sistem'">Pasien & Pengingat Aktif</button>
     </div>
 
-    <PengeluaranObatExcel @jadwalkan="scheduleExcel" v-if="activePatientTable === 'excel'" />
+    <PengeluaranObatExcel ref="excelTable" @jadwalkan="scheduleExcel" v-if="activePatientTable === 'excel'" />
 
     <div v-if="activePatientTable === 'sistem'" class="patient-summary">
       <div><span>Total data dimuat</span><strong>{{ rows.length }}</strong></div>
@@ -832,26 +855,43 @@ onMounted(refresh)
       <form class="modal patient-modal reminder-modal" style="max-height:90vh;overflow-y:auto" @submit.prevent="saveReminder">
         <div class="modal-head"><div><h3>Jadwalkan Pengingat Obat</h3><p>{{ excelSource?.nama_pasien || pasienById.get(reminderForm.pasienId)?.nama_lengkap }}</p></div>
           <button type="button" class="icon-button" aria-label="Tutup" :disabled="reminderSaving" @click="reminderModal=false"><X :size="19"/></button></div>
-        <div v-if="reminderError" class="patient-alert patient-alert-error" role="alert"><AlertCircle :size="16"/> {{ reminderError }}</div>
+
         <template v-if="excelSource">
-          <p class="patient-form-note">ID Excel {{ excelSource.id_pasien_sumber }} · WA {{ excelSource.no_hp || 'belum diisi' }}</p>
-          <p v-if="loading">Memuat pasien…</p>
-          <div v-else-if="!candidates.length" class="patient-form-note">
-            Belum ada pasien aktif yang cocok dengan izin WA. Periksa nama dan nomor WA di kedua tabel.
-            Jika nomor Excel kosong, kode pasien juga harus cocok. Lengkapi data dan izin pasien di tab Pasien &amp; Pengingat Aktif.
-          </div>
-          <template v-else>
-            <label>Penerima WhatsApp *
-              <select v-model="reminderForm.pasienId" required @change="verifiedRecipient=false" :disabled="reminderSaving">
-                <option disabled value="">Pilih pasien sesuai identitas</option>
-                <option v-for="p in candidates" :key="p.id" :value="p.id">{{ p.kode_pasien }} · {{ p.nama_lengkap }} · {{ p.no_wa }}</option>
+          <p class="patient-form-note">ID Excel {{ excelSource.id_pasien_sumber }} · Periksa nomor dan izin sebelum menyimpan.</p>
+          <label>WhatsApp tujuan *
+            <input v-model="details.hp" @input="resetExcelChoice" required type="tel" maxlength="20" placeholder="08… atau 62…" />
+          </label>
+          <label>Data pasien *
+            <select required v-model="reminderForm.pasienId" @change="verifiedRecipient=false" :disabled="loading || reminderSaving">
+              <option value="" disabled>Pilih pasien lama atau buat pasien baru</option>
+              <option v-for="p in candidates" :key="p.id" :value="p.id">{{ p.kode_pasien }} · {{ p.nama_lengkap }} · {{ p.no_wa }}</option>
+              <option value="new">Pasien baru — gunakan ID dan nama Excel</option>
+            </select>
+          </label>
+          <p v-if="!candidates.length" class="patient-form-note">Belum ada kecocokan nama dan WA aktif. Jika sudah terdaftar, cek nomor dan izin di tab pasien. Pilih pasien baru hanya bila belum terdaftar.</p>
+          <template v-if="reminderForm.pasienId === 'new'">
+            <label>Tanggal lahir pasien *<input type="date" v-model="details.birth" :max="todayISO" required /></label>
+            <label>Jenis kelamin *
+              <select v-model="details.gender" required>
+                <option disabled value="">Pilih sesuai data</option>
+                <option v-for="g in genderOptions" :key="g">{{ g }}</option>
               </select>
             </label>
-            <label class="patient-form-note" style="display:flex;gap:8px;align-items:center">
-              <input v-model="verifiedRecipient" type="checkbox" required style="width:auto" :disabled="!reminderForm.pasienId || reminderSaving" />
-              Saya sudah memeriksa identitas, nomor tujuan, dan izin WhatsApp pasien.
-            </label>
           </template>
+          <label>Sumber izin pengingat WhatsApp *
+            <select v-model="details.source" required @change="verifiedRecipient=false">
+              <option disabled value="">Pilih bukti izin</option>
+              <option>Tertulis</option><option>Lisan terdokumentasi</option>
+            </select>
+          </label>
+          <label class="patient-form-note" style="display:flex;align-items:center;gap:8px">
+            <input type="checkbox" required v-model="verifiedRecipient" style="width:auto"/>
+            Saya sudah memeriksa identitas, nomor tujuan, dan izin pasien untuk pengingat WhatsApp.
+          </label>
+          <label class="patient-form-note" style="display:flex;align-items:center;gap:8px">
+            <input type="checkbox" v-model="details.shared" style="width:auto"/>
+            Khusus nomor bersama, saya sudah memastikan penerima berwenang untuk pasien ini.
+          </label>
         </template>
         <label>Tanggal dan jam pengambilan (WIB) *
           <input v-model="reminderForm.tanggalWIB" type="datetime-local" :min="nowInputWIB()" required />
@@ -865,8 +905,9 @@ onMounted(refresh)
           <input v-model="reminderForm.catatan" type="text" maxlength="250" placeholder="Contoh: konfirmasi di loket obat" />
         </label>
         <p class="patient-form-note">Mode manual: klik Buka WA lalu Kirim pada WhatsApp Web. Mode otomatis H-3: hanya berjalan melalui Cloud API + Cron, setelah pembatasan Meta dicabut dan pengiriman diaktifkan.</p>
+        <p v-if="reminderError" role="alert" class="patient-alert patient-alert-error">{{ reminderError }}</p>
         <div class="modal-actions"><button type="button" class="secondary-button" :disabled="reminderSaving" @click="reminderModal=false">Batal</button>
-          <button type="submit" class="primary-button" :disabled="reminderSaving || !!(excelSource && (!verifiedRecipient || !reminderForm.pasienId))">{{ reminderSaving ? 'Menyimpan...' : 'Simpan Jadwal' }}</button></div>
+          <button type="submit" class="primary-button" :disabled="reminderSaving || !!(excelSource && loading)">{{ reminderSaving ? 'Menyimpan...' : 'Simpan Jadwal' }}</button></div>
       </form>
     </div>
     <div v-if="pickupTarget" class="modal-backdrop" @click.self="!pickupSaving && (pickupTarget=null)">
