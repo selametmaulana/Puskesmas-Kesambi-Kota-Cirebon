@@ -13,6 +13,7 @@ import {
   listMasterImunisasi, getPengaturanImunisasi, perbaruiJadwalImunisasi
 } from '../services/imunisasiBayiService'
 import JadwalImunisasiAccordion from '../components/JadwalImunisasiAccordion.vue'
+import AnalisaRutin from '../components/AnalisaRutin.vue'
 import CapaianImunisasiExcel from '../components/CapaianImunisasiExcel.vue'
 import { supabase } from '../services/supabase'
 import { listBayiIdentitas, perbaruiIdentitasBayi, imporBatchBayi } from '../services/bayiIdentitasService'
@@ -615,6 +616,9 @@ onMounted(reload)
 
       <!-- DATA BAYI: TABEL LEBAR, REFERENSI TAMPILAN SEHAT INDONESIAKU -->
       <section v-else-if="tab === 'bayi'" class="workspace-section">
+        <AnalisaRutin>
+        <details>
+        <summary style="cursor:pointer;padding:12px">Capaian lama dan Sasaran Bayi SIPERO</summary>
         <div class="sumber-bayi-tabs" role="group" aria-label="Tampilan data bayi">
           <button type="button" :class="{ selected: modeDataBayi === 'capaian' }" @click="modeDataBayi = 'capaian'">Capaian Imunisasi (Excel)</button>
           <button type="button" :class="{ selected: modeDataBayi === 'sasaran' }" @click="modeDataBayi = 'sasaran'">Sasaran Bayi SIPERO</button>
@@ -704,6 +708,8 @@ onMounted(reload)
         </section>
         <section v-if="hasilImpor && hasilImpor.gagal.length" class="card import-review"><h2>Ringkasan Hasil Import</h2><p>{{ hasilImpor.sukses }} berhasil · {{ hasilImpor.gagal.length }} gagal/dilewati</p><button class="secondary" type="button" @click="eksporKesalahanImpor(hasilImpor.gagal)">Unduh daftar baris gagal (.csv)</button></section>
         </template>
+        </details>
+        </AnalisaRutin>
       </section>
 
       <!-- JADWAL: ACCORDION DAN MODAL ORIGINAL TETAP BERFUNGSI -->
